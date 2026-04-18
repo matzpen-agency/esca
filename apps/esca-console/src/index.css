@@ -1,0 +1,59 @@
+@import "tailwindcss";
+
+@theme {
+  --color-abyss-900: #0a0f1c;
+  --color-abyss-800: #111827;
+  --color-abyss-700: #1f2937;
+  --color-esca-glow: #fde047;
+  --color-bio-cyan: #22d3ee;
+  --color-trench-border: #374151;
+  --color-text-primary: #f3f4f6;
+  --color-text-muted: #9ca3af;
+  
+  --font-sans: "Inter", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  @apply bg-abyss-900 text-text-primary font-sans antialiased;
+  margin: 0;
+  min-height: 100vh;
+}
+
+/* Custom glow effects */
+.glow-esca {
+  box-shadow: 0 0 15px rgba(253, 224, 71, 0.3);
+}
+
+.glow-bio {
+  box-shadow: 0 0 15px rgba(34, 211, 238, 0.3);
+}
+
+.hover-glow-esca:hover {
+  box-shadow: 0 0 20px rgba(253, 224, 71, 0.5);
+  transition-property: all;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-duration: 300ms;
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+  width: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background-color: var(--color-abyss-900);
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--color-trench-border);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-abyss-700);
+}

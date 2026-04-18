@@ -1,0 +1,105 @@
+version: "3.8"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: esca-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-esca}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: esca-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+
+  mongodb:
+    image: mongo:7.0
+    container_name: esca-mongodb
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio
+    container_name: esca-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    restart: unless-stopped
+    
+  esca-broker:
+    build:
+      context: .
+      dockerfile: apps/esca-broker/Dockerfile
+    container_name: esca-broker
+    ports:
+      - "${ESCA_BROKER_PORT:-7010}:7000"
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_URL: ${REDIS_URL}
+      MONGO_URL: ${MONGO_URL}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+    depends_on:
+      - postgres
+      - redis
+      - mongodb
+      - minio
+
+  esca-compute:
+    build:
+      context: .
+      dockerfile: apps/esca-compute/Dockerfile
+    container_name: esca-compute
+    ports:
+      - "${ESCA_COMPUTE_PORT:-7011}:7001"
+    environment:
+      BROKER_URL: "http://esca-broker:7000" # Internal connection to broker
+      DATABASE_URL: ${DATABASE_URL}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL}
+    depends_on:
+      - esca-broker
+      - postgres
+      - minio
+
+  esca-console:
+    build:
+      context: .
+      dockerfile: apps/esca-console/Dockerfile
+      args:
+        - VITE_API_URL=/api
+    container_name: esca-console
+    ports:
+      - "5173:7080"
+    environment:
+      - BACKEND_URL=http://esca-broker:7000
+    volumes:
+      - ./apps/esca-console/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+    depends_on:
+      - esca-broker
+
+volumes:
+  postgres_data:
+  redis_data:
+  mongo_data:
+  minio_data:

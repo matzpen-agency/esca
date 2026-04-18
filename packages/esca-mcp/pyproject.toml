@@ -1,0 +1,20 @@
+[project]
+name = "esca-mcp"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "elirazpevz", email = "elirazp@post.bgu.ac.il" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "esca-sdk",
+    "mcp>=1.27.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.9.5,<0.10.0"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+esca-sdk = { workspace = true }

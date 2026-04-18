@@ -1,0 +1,9 @@
+{
+  "name": "esca",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@10.24.0"
+}

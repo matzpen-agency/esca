@@ -1,0 +1,15 @@
+[project]
+name = "esca-broker"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "esca-core",
+    "fastapi>=0.136.0",
+    "pydantic-settings>=2.0.0",
+    "uvicorn[standard]>=0.44.0",
+]
+
+[tool.uv.sources]
+esca-core = { workspace = true }

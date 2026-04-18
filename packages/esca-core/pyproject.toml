@@ -1,0 +1,17 @@
+[project]
+name = "esca-core"
+version = "0.1.0"
+description = "Core backend models and storage drivers"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "aiobotocore>=3.4.0",
+    "motor>=3.7.1",
+    "redis>=5.2.1",
+    "sqlmodel>=0.0.38",
+    "asyncpg>=0.31.0"
+]
+
+[build-system]
+requires = ["uv_build>=0.9.5,<0.10.0"]
+build-backend = "uv_build"

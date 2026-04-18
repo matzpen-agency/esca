@@ -1,0 +1,48 @@
+# Dependencies
+node_modules
+.venv
+env
+venv
+.pnpm-store
+
+# Build outputs
+dist
+build
+out
+.next
+.tanstack
+.cache
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Version control
+.git
+.github
+.gitignore
+
+# IDEs
+.vscode
+.idea
+.cursor
+.cursorignore
+.cursorindexingignore
+
+# Python
+__pycache__
+*.py[cod]
+*$py.class
+.pytest_cache
+.mypy_cache
+.ruff_cache
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docker
+Dockerfile
+docker-compose.yml
+.dockerignore
