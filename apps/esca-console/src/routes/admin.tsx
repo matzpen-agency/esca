@@ -1,0 +1,310 @@
+import { useState, useMemo } from 'react'
+import { createFileRoute } from '@tanstack/react-router'
+import { Activity, Database, Zap, Key, HardDrive, BarChart3, TrendingUp, Search, Edit2, Save, X, Settings, Loader2 } from 'lucide-react'
+import { useStats, useHealth, useProjects, useUpdateProject } from '../api/queries'
+import { useFormatBytes } from '../hooks/useFormatBytes'
+
+export const Route = createFileRoute('/admin')({
+  component: AdminPage,
+})
+
+import type { components } from '../api/schema'
+type Project = components['schemas']['Project']
+
+function AdminPage() {
+  const { data: stats, isLoading: statsLoading } = useStats()
+  const { data: health, isLoading: healthLoading } = useHealth()
+
+  if (statsLoading || healthLoading) {
+    return (
+      <div className="flex justify-center py-20">
+        <div className="w-8 h-8 border-2 border-bio-cyan border-t-transparent rounded-full animate-spin"></div>
+      </div>
+    )
+  }
+
+  const { formatBytes } = useFormatBytes()
+
+  return (
+    <div className="space-y-8 animate-in fade-in duration-500">
+      <div className="flex flex-col gap-1">
+        <h2 className="text-3xl font-bold tracking-tight text-white">Administration</h2>
+        <p className="text-text-muted">System-wide metrics and infrastructure health.</p>
+      </div>
+
+      {/* Global Metrics */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+        <MetricCard 
+          title="Total Projects" 
+          value={stats?.total_projects || 0} 
+          icon={<Database size={20} />} 
+          color="text-bio-cyan"
+        />
+        <MetricCard 
+          title="Active API Keys" 
+          value={stats?.total_keys || 0} 
+          icon={<Key size={20} />} 
+          color="text-esca-glow"
+        />
+        <MetricCard 
+          title="Total Storage" 
+          value={formatBytes(stats?.total_storage_bytes || 0)} 
+          icon={<HardDrive size={20} />} 
+          color="text-bio-cyan"
+        />
+        <MetricCard 
+          title="System Status" 
+          value={health?.status?.toUpperCase() || 'UNKNOWN'} 
+          icon={<Activity size={20} />} 
+          color={health?.status === 'healthy' ? 'text-bio-cyan' : 'text-esca-glow'}
+        />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        {/* Storage Usage by Project */}
+        <div className="lg:col-span-2 space-y-6">
+          <div className="bg-abyss-800 border border-trench-border rounded-md p-6">
+            <div className="flex items-center justify-between mb-6">
+              <h3 className="text-xl font-bold flex items-center gap-2">
+                <BarChart3 size={20} className="text-bio-cyan" />
+                Storage Usage by Project
+              </h3>
+            </div>
+            
+            <div className="space-y-4">
+              {stats?.projects_by_usage.map((p) => {
+                const percentage = stats.total_storage_bytes > 0 
+                  ? (p.storage_bytes / stats.total_storage_bytes) * 100 
+                  : 0
+                return (
+                  <div key={p.id} className="space-y-2">
+                    <div className="flex justify-between text-sm">
+                      <span className="font-medium">{p.name}</span>
+                      <span className="text-text-muted font-mono">{formatBytes(p.storage_bytes)}</span>
+                    </div>
+                    <div className="h-2 bg-abyss-900 rounded-full overflow-hidden border border-trench-border">
+                      <div 
+                        className="h-full bg-bio-cyan glow-bio rounded-full transition-all duration-1000" 
+                        style={{ width: `${percentage}%` }}
+                      />
+                    </div>
+                  </div>
+                )
+              })}
+              {stats?.projects_by_usage.length === 0 && (
+                <p className="text-center py-10 text-text-muted">No data available.</p>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Infrastructure Health */}
+        <div className="space-y-6">
+          <div className="bg-abyss-800 border border-trench-border rounded-md p-6">
+            <h3 className="text-xl font-bold mb-6 flex items-center gap-2">
+              <Zap size={20} className="text-esca-glow" />
+              Service Pings
+            </h3>
+            <div className="space-y-4">
+              <HealthItem label="PostgreSQL" status={health?.postgres} />
+              <HealthItem label="Redis Fabric" status={health?.redis} />
+              <HealthItem label="MongoDB" status={health?.mongo} />
+              <HealthItem label="S3 Object Store" status={health?.s3} />
+            </div>
+          </div>
+          
+          <div className="bg-abyss-800 border border-trench-border rounded-md p-6">
+             <h3 className="text-xl font-bold mb-4 flex items-center gap-2">
+              <TrendingUp size={20} className="text-bio-cyan" />
+              Tier Distribution
+            </h3>
+            <div className="space-y-3">
+              {Object.entries(stats?.tier_distribution || {}).map(([tier, size]) => (
+                <div key={tier} className="flex items-center justify-between">
+                  <span className="text-sm uppercase tracking-wider text-text-muted">{tier}</span>
+                  <span className="text-sm font-mono">{formatBytes(size as number)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+      
+      {/* Project Management */}
+      <ProjectManagement />
+    </div>
+  )
+}
+
+function ProjectManagement() {
+  const { data: projects, isLoading } = useProjects()
+  const [search, setSearch] = useState('')
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editValue, setEditValue] = useState('')
+  const updateProject = useUpdateProject()
+
+  const filteredProjects = useMemo(() => {
+    if (!projects) return []
+    return projects
+      .filter((p: Project) => 
+        p.name.toLowerCase().includes(search.toLowerCase()) || 
+        p.id?.toLowerCase().includes(search.toLowerCase())
+      )
+  }, [projects, search])
+
+  const handleEdit = (project: Project) => {
+    setEditingId(project.id || null)
+    // Convert bytes to GB for editing
+    setEditValue((project.quota_bytes / (1024 ** 3)).toString())
+  }
+
+  const handleSave = async (id: string) => {
+    const quotaGB = parseFloat(editValue)
+    if (isNaN(quotaGB)) return
+    
+    if (quotaGB < 0) {
+      alert('Quota must be at least 0 GB')
+      return
+    }
+    
+    try {
+      await updateProject.mutateAsync({
+        id,
+        quota_bytes: Math.floor(quotaGB * (1024 ** 3))
+      })
+      setEditingId(null)
+    } catch (err) {
+      console.error('Failed to update project quota:', err)
+      alert('Failed to update project quota. Please try again.')
+    }
+  }
+
+  if (isLoading) return null
+
+  return (
+    <div className="bg-abyss-800 border border-trench-border rounded-md p-6 space-y-6">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <h3 className="text-xl font-bold flex items-center gap-2">
+          <Settings size={20} className="text-bio-cyan" />
+          Project Resource Management
+        </h3>
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" size={16} />
+          <input 
+            type="text" 
+            placeholder="Search projects..." 
+            className="bg-abyss-900 border border-trench-border rounded-md py-2 pl-10 pr-4 text-sm focus:outline-none focus:border-bio-cyan w-full md:w-64"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-left">
+          <thead>
+            <tr className="text-text-muted text-xs uppercase tracking-wider border-b border-trench-border">
+              <th className="pb-3 font-medium">Project Name</th>
+              <th className="pb-3 font-medium">ID</th>
+              <th className="pb-3 font-medium">Current Quota</th>
+              <th className="pb-3 font-medium text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-trench-border/50">
+            {filteredProjects.map((project) => (
+              <tr key={project.id} className="group hover:bg-abyss-900/30 transition-colors">
+                <td className="py-4 font-medium text-white">{project.name}</td>
+                <td className="py-4 font-mono text-xs text-text-muted">{project.id}</td>
+                <td className="py-4">
+                  {editingId === project.id ? (
+                    <div className="flex items-center gap-2">
+                      <input 
+                        type="number" 
+                        min="0"
+                        step="0.1"
+                        className="w-20 px-2 py-1 bg-surface-alt border border-white/10 rounded text-sm text-text-primary focus:outline-none focus:border-bio-cyan"
+                        value={editValue}
+                        onChange={(e) => setEditValue(e.target.value)}
+                        autoFocus
+                      />
+                      <span className="text-xs text-text-muted font-bold">GB</span>
+                    </div>
+                  ) : (
+                    <span className="text-sm text-text-primary font-mono">
+                      {(project.quota_bytes / (1024 ** 3)).toFixed(1)} GB
+                    </span>
+                  )}
+                </td>
+                <td className="py-4 text-right">
+                  {editingId === project.id ? (
+                    <div className="flex items-center justify-end gap-2">
+                      <button 
+                        onClick={() => project.id && handleSave(project.id)}
+                        disabled={updateProject.isPending || !project.id}
+                        className="p-1.5 bg-bio-cyan/10 text-bio-cyan rounded hover:bg-bio-cyan/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        title="Save Changes"
+                      >
+                        {updateProject.isPending ? (
+                          <Loader2 size={16} className="animate-spin" />
+                        ) : (
+                          <Save size={16} />
+                        )}
+                      </button>
+                      <button 
+                        onClick={() => setEditingId(null)}
+                        className="p-1.5 bg-esca-glow/10 text-esca-glow rounded hover:bg-esca-glow/20 transition-colors"
+                        title="Cancel"
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+                  ) : (
+                    <button 
+                      onClick={() => handleEdit(project)}
+                      className="p-1.5 text-text-muted hover:text-bio-cyan hover:bg-bio-cyan/10 rounded transition-all"
+                      title="Edit Quota"
+                    >
+                      <Edit2 size={16} />
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+            {filteredProjects.length === 0 && (
+              <tr>
+                <td colSpan={4} className="py-10 text-center text-text-muted italic">
+                  No projects found matching your search.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+function MetricCard({ title, value, icon, color }: { title: string, value: string | number, icon: React.ReactNode, color: string }) {
+  return (
+    <div className="bg-abyss-800 border border-trench-border rounded-md p-6 relative overflow-hidden group hover:border-bio-cyan/30 transition-all">
+      <div className={`absolute top-0 right-0 p-3 opacity-10 group-hover:opacity-20 transition-all ${color}`}>
+        {icon}
+      </div>
+      <p className="text-sm font-medium text-text-muted mb-2 uppercase tracking-widest">{title}</p>
+      <p className="text-2xl font-bold text-text-primary">{value}</p>
+    </div>
+  )
+}
+
+function HealthItem({ label, status }: { label: string, status?: string }) {
+  const isUp = status === 'up'
+  return (
+    <div className="flex items-center justify-between p-3 bg-abyss-900/50 border border-trench-border rounded-md">
+      <span className="text-sm font-medium">{label}</span>
+      <span className={`flex items-center gap-1.5 text-xs font-bold ${isUp ? 'text-bio-cyan' : 'text-esca-glow'}`}>
+        <span className={`w-2 h-2 rounded-full ${isUp ? 'bg-bio-cyan glow-bio' : 'bg-esca-glow glow-esca'} ${isUp ? '' : 'animate-pulse'}`}></span>
+        {isUp ? 'OPERATIONAL' : 'DOWN'}
+      </span>
+    </div>
+  )
+}

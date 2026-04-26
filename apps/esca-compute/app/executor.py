@@ -1,0 +1,221 @@
+import os
+import tempfile
+import uuid
+import asyncio
+from abc import ABC, abstractmethod
+from typing import List
+
+class ExecutionResult:
+    def __init__(self, success: bool, stdout: str = "", stderr: str = "", error: str = None, logs: List[str] = None):
+        self.success = success
+        self.stdout = stdout
+        self.stderr = stderr
+        self.error = error
+        self.logs = logs or []
+
+class BaseExecutor(ABC):
+    @abstractmethod
+    async def run_python(self, code: str, data_url: str, api_key: str) -> ExecutionResult:
+        pass
+
+    def wrap_code(self, code: str, data_url: str, api_key: str) -> str:
+        # Indent the user code and strip leading/trailing whitespace
+        # Since the 'try' block in the template is indented by 4 spaces, 
+        # the code itself needs 8 spaces total.
+        lines = code.strip().splitlines()
+        indented_code = "\n".join(["        " + line for line in lines])
+        # If the code is empty, add a pass statement
+        if not indented_code:
+            indented_code = "        pass"
+        
+        return f"""
+import urllib.request
+import sys
+import traceback
+
+DATA_URL = "{data_url}"
+API_KEY = "{api_key}"
+
+def get_data():
+    try:
+        req = urllib.request.Request(DATA_URL)
+        # Only add Bearer token if this isn't a presigned URL (e.g. S3)
+        if "X-Amz-Algorithm" not in DATA_URL and "Signature" not in DATA_URL:
+            req.add_header("Authorization", f"Bearer {{API_KEY}}")
+        with urllib.request.urlopen(req) as response:
+            return response.read()
+    except Exception as e:
+        print(f"Error fetching data: {{e}}", file=sys.stderr)
+        traceback.print_exc()
+        raise
+
+if __name__ == "__main__":
+    try:
+{indented_code}
+    except Exception as e:
+        print(f"Error executing user code: {{e}}", file=sys.stderr)
+        traceback.print_exc()
+        sys.exit(1)
+"""
+
+class SubprocessExecutor(BaseExecutor):
+    async def run_python(self, code: str, data_url: str, api_key: str) -> ExecutionResult:
+        wrapped_code = self.wrap_code(code, data_url, api_key)
+        with tempfile.NamedTemporaryFile(suffix=".py", mode="w", delete=False) as f:
+            f.write(wrapped_code)
+            tmp_path = f.name
+
+        try:
+            # We use the current python interpreter
+            proc = await asyncio.create_subprocess_exec(
+                sys.executable, tmp_path,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE
+            )
+            stdout, stderr = await proc.communicate()
+            
+            success = proc.returncode == 0
+            return ExecutionResult(
+                success=success,
+                stdout=stdout.decode(),
+                stderr=stderr.decode(),
+                error=None if success else f"Exit code {proc.returncode}"
+            )
+        except Exception as e:
+            return ExecutionResult(success=False, error=str(e))
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+
+class DockerExecutor(BaseExecutor):
+    def __init__(self):
+        import docker
+        self.client = docker.from_env()
+        self.image = "python:3.12-slim"
+        # Ensure image exists
+        try:
+            self.client.images.get(self.image)
+        except:
+            print(f"Pulling {self.image}...")
+            self.client.images.pull(self.image)
+
+    async def run_python(self, code: str, data_url: str, api_key: str) -> ExecutionResult:
+        import docker
+        wrapped_code = self.wrap_code(code, data_url, api_key)
+        
+        container_name = f"esca-runner-{uuid.uuid4().hex[:8]}"
+        
+        try:
+            # Run container
+            # We need to make sure it can reach the broker.
+            # Usually, sibling containers are on the same bridge network.
+            # In docker-compose, they are on a custom network.
+            
+            # We'll try to detect the network of the current container
+            import socket
+            hostname = socket.gethostname()
+            try:
+                this_container = self.client.containers.get(hostname)
+                networks = list(this_container.attrs['NetworkSettings']['Networks'].keys())
+                network = networks[0] if networks else "bridge"
+            except:
+                network = "bridge"
+
+            container = self.client.containers.run(
+                self.image,
+                command=["python", "-c", wrapped_code],
+                name=container_name,
+                network=network,
+                detach=True,
+                mem_limit="128m",
+                nano_cpus=500000000, # 0.5 CPU
+                cap_drop=["ALL"],
+                security_opt=["no-new-privileges"]
+            )
+            
+            # Wait for completion
+            result = container.wait(timeout=30)
+            logs_stdout = container.logs(stdout=True, stderr=False).decode()
+            logs_stderr = container.logs(stdout=False, stderr=True).decode()
+            
+            success = result['StatusCode'] == 0
+            return ExecutionResult(
+                success=success,
+                stdout=logs_stdout,
+                stderr=logs_stderr,
+                error=None if success else f"Container exited with {result['StatusCode']}"
+            )
+        except Exception as e:
+            return ExecutionResult(success=False, error=str(e))
+        finally:
+            try:
+                c = self.client.containers.get(container_name)
+                c.remove(force=True)
+            except:
+                pass
+
+class K8sExecutor(BaseExecutor):
+    def __init__(self):
+        from kubernetes import client, config
+        try:
+            config.load_incluster_config()
+        except:
+            config.load_kube_config()
+        self.v1 = client.CoreV1Api()
+        self.namespace = os.getenv("K8S_NAMESPACE", "default")
+        self.image = "python:3.12-slim"
+
+    async def run_python(self, code: str, data_url: str, api_key: str) -> ExecutionResult:
+        from kubernetes import client
+        wrapped_code = self.wrap_code(code, data_url, api_key)
+        pod_name = f"esca-runner-{uuid.uuid4().hex[:8]}"
+        
+        pod_spec = client.V1Pod(
+            metadata=client.V1ObjectMeta(name=pod_name),
+            spec=client.V1PodSpec(
+                restart_policy="Never",
+                containers=[
+                    client.V1Container(
+                        name="runner",
+                        image=self.image,
+                        command=["python", "-c", wrapped_code],
+                        resources=client.V1ResourceRequirements(
+                            limits={"cpu": "0.5", "memory": "128Mi"}
+                        ),
+                        security_context=client.V1SecurityContext(
+                            run_as_non_root=True,
+                            allow_privilege_escalation=False,
+                            capabilities=client.V1Capabilities(drop=["ALL"])
+                        )
+                    )
+                ]
+            )
+        )
+        
+        try:
+            self.v1.create_namespaced_pod(namespace=self.namespace, body=pod_spec)
+            
+            # Poll for completion
+            for _ in range(60): # 30 seconds
+                pod = self.v1.read_namespaced_pod(name=pod_name, namespace=self.namespace)
+                if pod.status.phase in ["Succeeded", "Failed"]:
+                    break
+                await asyncio.sleep(0.5)
+            
+            logs = self.v1.read_namespaced_pod_log(name=pod_name, namespace=self.namespace)
+            success = pod.status.phase == "Succeeded"
+            
+            return ExecutionResult(
+                success=success,
+                stdout=logs,
+                error=None if success else "Pod failed"
+            )
+        except Exception as e:
+            return ExecutionResult(success=False, error=str(e))
+        finally:
+            try:
+                self.v1.delete_namespaced_pod(name=pod_name, namespace=self.namespace)
+            except:
+                pass
+
+import sys # Needed for sys.executable in SubprocessExecutor

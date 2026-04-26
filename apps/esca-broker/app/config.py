@@ -8,6 +8,9 @@ class Settings(BaseSettings):
     AWS_ACCESS_KEY_ID: str = "minioadmin"
     AWS_SECRET_ACCESS_KEY: str = "minioadmin"
     
+    MIN_RETENTION_HOURS: int = 1
+    MAX_RETENTION_HOURS: int = 168  # 7 days
+    
     class Config:
         env_file = ".env"
 

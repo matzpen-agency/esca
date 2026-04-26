@@ -22,5 +22,9 @@ class RedisClient:
         async with self.client as client:
             await client.delete(key)
 
+    async def ping(self) -> bool:
+        async with self.client as client:
+            return await client.ping()
+
     async def close(self):
         await self._pool.disconnect()

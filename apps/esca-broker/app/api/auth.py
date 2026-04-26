@@ -7,6 +7,7 @@ from esca_core.models import ApiKey
 from esca_core.storage.redis_client import RedisClient
 import datetime
 from datetime import timezone
+import hashlib
 
 security = HTTPBearer()
 
@@ -16,8 +17,10 @@ async def get_current_api_key(
     redis: RedisClient = Depends(get_redis)
 ) -> ApiKey:
     token = credentials.credentials
+    token_hash = hashlib.sha256(token.encode()).hexdigest()
+
     # simplistic validation: query postgres cache it in redis later
-    stmt = select(ApiKey).where(ApiKey.key_hash == token, ApiKey.is_active == True)
+    stmt = select(ApiKey).where(ApiKey.key_hash == token_hash, ApiKey.is_active == True)
     result = await db.execute(stmt)
     db_key = result.scalar_one_or_none()
     
@@ -27,8 +30,4 @@ async def get_current_api_key(
             detail="Invalid or inactive API key",
         )
     
-    # Update last_used occasionally (simplified)
-    # db_key.last_used = datetime.now(timezone.utc)
-    # db.add(db_key)
-    # await db.commit()
     return db_key

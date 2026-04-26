@@ -1,0 +1,462 @@
+from fastapi import APIRouter, Depends, HTTPException, status, Response, Query
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import select
+from app.api.deps import get_db, get_redis, get_mongo, get_s3
+from esca_core.models import Project, ApiKey, EscaPointer
+from pydantic import BaseModel
+from sqlalchemy import func
+import uuid
+import secrets
+import hashlib
+from sqlalchemy import delete
+from datetime import datetime, timedelta, timezone
+from app.config import settings
+
+router = APIRouter()
+
+# --- Schemas ---
+
+class ProjectCreate(BaseModel):
+    name: str
+    quota_bytes: int = 1073741824  # 1GB default
+    retention_hours: int | None = None
+
+class ProjectUpdate(BaseModel):
+    name: str | None = None
+    quota_bytes: int | None = None
+    retention_hours: int | None = None
+
+
+class ApiKeyCreate(BaseModel):
+    project_id: uuid.UUID
+    label: str = "Default Key"
+
+class ApiKeyResponse(BaseModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    label: str
+    is_active: bool
+    created_at: str
+    last_used: str | None = None
+    
+    class Config:
+        from_attributes = True
+
+class ProjectStats(BaseModel):
+    id: uuid.UUID
+    name: str
+    storage_bytes: int
+
+class StatsResponse(BaseModel):
+    total_projects: int
+    total_keys: int
+    tier_distribution: dict[str, int]
+    total_storage_bytes: int
+    projects_by_usage: list[ProjectStats]
+
+class HealthResponse(BaseModel):
+    postgres: str
+    redis: str
+    mongo: str
+    s3: str
+    status: str
+
+class CleanupResponse(BaseModel):
+    status: str
+    cleaned_count: int
+
+# --- Project Routes ---
+
+@router.get("/projects", response_model=list[Project])
+async def list_projects(db: AsyncSession = Depends(get_db)):
+    stmt = select(Project).order_by(Project.name)
+    result = await db.execute(stmt)
+    return result.scalars().all()
+
+@router.post("/projects")
+async def create_project(project_in: ProjectCreate, db: AsyncSession = Depends(get_db)):
+    # Validation
+    if project_in.retention_hours is not None:
+        
+        if project_in.retention_hours < settings.MIN_RETENTION_HOURS or project_in.retention_hours > settings.MAX_RETENTION_HOURS:
+            raise HTTPException(
+                status_code=400, 
+                detail=f"Retention must be between {settings.MIN_RETENTION_HOURS} and {settings.MAX_RETENTION_HOURS} hours"
+            )
+            
+    project = Project(
+        name=project_in.name, 
+        quota_bytes=project_in.quota_bytes,
+        retention_hours=project_in.retention_hours
+    )
+    db.add(project)
+    try:
+        await db.commit()
+        await db.refresh(project)
+    except Exception as e:
+        await db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+    return project
+
+
+@router.patch("/projects/{project_id}")
+async def update_project(
+    project_id: uuid.UUID, 
+    project_in: ProjectUpdate, 
+    db: AsyncSession = Depends(get_db)
+):
+    stmt = select(Project).where(Project.id == project_id)
+    result = await db.execute(stmt)
+    project = result.scalar_one_or_none()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    
+    if project_in.retention_hours is not None:
+        
+        if project_in.retention_hours < settings.MIN_RETENTION_HOURS or project_in.retention_hours > settings.MAX_RETENTION_HOURS:
+            raise HTTPException(
+                status_code=400, 
+                detail=f"Retention must be between {settings.MIN_RETENTION_HOURS} and {settings.MAX_RETENTION_HOURS} hours"
+            )
+        project.retention_hours = project_in.retention_hours
+    
+    if project_in.name is not None:
+        project.name = project_in.name
+    
+    if project_in.quota_bytes is not None:
+        project.quota_bytes = project_in.quota_bytes
+        
+    db.add(project)
+    await db.commit()
+    await db.refresh(project)
+    return project
+
+
+@router.delete("/projects/{project_id}")
+async def delete_project(
+    project_id: uuid.UUID, 
+    db: AsyncSession = Depends(get_db),
+    redis = Depends(get_redis),
+    mongo = Depends(get_mongo),
+    s3 = Depends(get_s3)
+):
+    stmt = select(Project).where(Project.id == project_id)
+    result = await db.execute(stmt)
+    project = result.scalar_one_or_none()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    
+    # 1. Fetch and delete all associated pointers and their physical storage
+    pointer_stmt = select(EscaPointer).where(EscaPointer.project_id == project_id)
+    pointer_result = await db.execute(pointer_stmt)
+    pointers = pointer_result.scalars().all()
+    
+    for pointer in pointers:
+        try:
+            if pointer.tier == "redis":
+                await redis.delete_payload(pointer.physical_location)
+            elif pointer.tier == "mongo":
+                await mongo.delete_payload(pointer.physical_location)
+            elif pointer.tier == "s3":
+                await s3.delete_payload(pointer.physical_location)
+        except Exception as e:
+            # We log the error but proceed with database cleanup
+            print(f"Warning: Failed to delete physical payload {pointer.physical_location} from {pointer.tier}: {e}")
+    
+    
+    # 2. Bulk delete metadata in correct order (dependents first)
+    # We use execute(delete(...)) to perform efficient bulk deletion and avoid session conflicts
+    await db.execute(delete(EscaPointer).where(EscaPointer.project_id == project_id))
+    await db.execute(delete(ApiKey).where(ApiKey.project_id == project_id))
+    await db.execute(delete(Project).where(Project.id == project_id))
+    
+    await db.commit()
+    
+    return {"status": "success"}
+
+
+# --- API Key Routes ---
+
+@router.get("/keys", response_model=list[ApiKey])
+async def list_keys(project_id: uuid.UUID | None = None, db: AsyncSession = Depends(get_db)):
+    stmt = select(ApiKey)
+    if project_id:
+        stmt = stmt.where(ApiKey.project_id == project_id)
+    result = await db.execute(stmt)
+    return result.scalars().all()
+
+@router.post("/keys")
+async def create_key(key_in: ApiKeyCreate, db: AsyncSession = Depends(get_db)):
+    # Generate a raw key
+    raw_key = f"esca_{secrets.token_urlsafe(32)}"
+    key_hash = hashlib.sha256(raw_key.encode()).hexdigest()
+    
+    api_key = ApiKey(
+        project_id=key_in.project_id,
+        key_hash=key_hash,
+        label=key_in.label
+    )
+    db.add(api_key)
+    try:
+        await db.commit()
+        await db.refresh(api_key)
+    except Exception as e:
+        await db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+    
+    # Return the raw key ONLY once
+    return {
+        "id": api_key.id,
+        "project_id": api_key.project_id,
+        "label": api_key.label,
+        "raw_key": raw_key,
+        "created_at": api_key.created_at
+    }
+
+@router.delete("/keys/{key_id}")
+async def delete_key(key_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
+    stmt = select(ApiKey).where(ApiKey.id == key_id)
+    result = await db.execute(stmt)
+    api_key = result.scalar_one_or_none()
+    if not api_key:
+        raise HTTPException(status_code=404, detail="API key not found")
+    
+    await db.delete(api_key)
+    await db.commit()
+    return {"status": "success"}
+
+# --- Stats Route ---
+
+@router.get("/stats", response_model=StatsResponse)
+async def get_stats(db: AsyncSession = Depends(get_db)):
+    # Project count
+    project_stmt = select(func.count(Project.id))
+    project_result = await db.execute(project_stmt)
+    total_projects = project_result.scalar() or 0
+    
+    # Key count
+    key_stmt = select(func.count(ApiKey.id)).where(ApiKey.is_active == True)
+    key_result = await db.execute(key_stmt)
+    total_keys = key_result.scalar() or 0
+    
+    # Storage distribution
+    pointer_stmt = select(EscaPointer.tier, func.sum(EscaPointer.size_bytes)).group_by(EscaPointer.tier)
+    pointer_result = await db.execute(pointer_stmt)
+    
+    tier_distribution = {"redis": 0, "mongo": 0, "s3": 0}
+    total_storage_bytes = 0
+    
+    for tier, size in pointer_result.all():
+        tier_distribution[tier] = int(size or 0)
+        total_storage_bytes += int(size or 0)
+    
+    # Storage by project
+    project_usage_stmt = select(
+        Project.id, 
+        Project.name, 
+        func.sum(EscaPointer.size_bytes).label("usage")
+    ).join(EscaPointer, isouter=True).group_by(Project.id, Project.name).order_by(func.sum(EscaPointer.size_bytes).desc())
+    
+    project_usage_result = await db.execute(project_usage_stmt)
+    projects_by_usage = [
+        ProjectStats(id=row[0], name=row[1], storage_bytes=int(row[2] or 0))
+        for row in project_usage_result.all()
+    ]
+        
+    return {
+        "total_projects": total_projects,
+        "total_keys": total_keys,
+        "tier_distribution": tier_distribution,
+        "total_storage_bytes": total_storage_bytes,
+        "projects_by_usage": projects_by_usage
+    }
+
+@router.get("/health", response_model=HealthResponse)
+async def get_health(
+    db: AsyncSession = Depends(get_db),
+    redis = Depends(get_redis),
+    mongo = Depends(get_mongo),
+    s3 = Depends(get_s3)
+):
+    health = {
+        "postgres": "down",
+        "redis": "down",
+        "mongo": "down",
+        "s3": "down",
+        "status": "unhealthy"
+    }
+    
+    try:
+        await db.execute(select(1))
+        health["postgres"] = "up"
+    except Exception: pass
+    
+    try:
+        if await redis.ping():
+            health["redis"] = "up"
+    except Exception: pass
+    
+    try:
+        if await mongo.ping():
+            health["mongo"] = "up"
+    except Exception: pass
+    
+    try:
+        if await s3.ping():
+            health["s3"] = "up"
+    except Exception: pass
+
+    
+    if all(v == "up" for k, v in health.items() if k != "status"):
+        health["status"] = "healthy"
+    elif any(v == "up" for k, v in health.items() if k != "status"):
+        health["status"] = "degraded"
+        
+    return health
+
+# --- Pointer Routes ---
+
+@router.get("/pointers", response_model=list[EscaPointer])
+async def list_pointers(
+    project_id: list[uuid.UUID] = Query(None), 
+    db: AsyncSession = Depends(get_db)
+):
+    stmt = select(EscaPointer)
+    if project_id:
+        stmt = stmt.where(EscaPointer.project_id.in_(project_id))
+    
+    # Order by newest first
+    stmt = stmt.order_by(EscaPointer.created_at.desc())
+    
+    result = await db.execute(stmt)
+    return result.scalars().all()
+
+@router.get("/pointers/{esca_id}/download")
+async def download_pointer(
+    esca_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    redis = Depends(get_redis),
+    mongo = Depends(get_mongo),
+    s3 = Depends(get_s3)
+):
+    stmt = select(EscaPointer).where(EscaPointer.esca_id == esca_id)
+    result = await db.execute(stmt)
+    pointer = result.scalar_one_or_none()
+    
+    if not pointer:
+        raise HTTPException(status_code=404, detail="Pointer not found")
+
+    data = None
+    if pointer.tier == "redis":
+        data = await redis.get_payload(pointer.physical_location)
+    elif pointer.tier == "mongo":
+        data = await mongo.get_payload(pointer.physical_location)
+    elif pointer.tier == "s3":
+        data = await s3.get_payload(pointer.physical_location)
+
+    if data is None:
+        raise HTTPException(status_code=404, detail="Physical payload not found in storage tier")
+
+    # Guess extension
+    ext = ".bin"
+    if pointer.tier in ["redis", "mongo"]:
+        ext = ".json"
+    elif pointer.tier == "s3":
+        if data.startswith(b"PAR1"):
+            ext = ".parquet"
+        elif data.startswith(b"{") or data.startswith(b"["):
+            ext = ".json"
+        elif b"," in data[:100] and b"\n" in data[:1000]:
+            ext = ".csv"
+
+    return Response(
+        content=data, 
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f"attachment; filename=esca_{esca_id}{ext}"}
+    )
+
+@router.delete("/pointers/{esca_id}")
+async def delete_pointer(
+    esca_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    redis = Depends(get_redis),
+    mongo = Depends(get_mongo),
+    s3 = Depends(get_s3)
+):
+    stmt = select(EscaPointer).where(EscaPointer.esca_id == esca_id)
+    result = await db.execute(stmt)
+    pointer = result.scalar_one_or_none()
+    
+    if not pointer:
+        raise HTTPException(status_code=404, detail="Pointer not found")
+    
+    # 1. Delete from physical storage (Ensuring compliance with requirements)
+    try:
+        if pointer.tier == "redis":
+            await redis.delete_payload(pointer.physical_location)
+        elif pointer.tier == "mongo":
+            await mongo.delete_payload(pointer.physical_location)
+        elif pointer.tier == "s3":
+            await s3.delete_payload(pointer.physical_location)
+    except Exception as e:
+        # We log the error but proceed with database cleanup to ensure 
+        # the system doesn't get stuck with "ghost" pointers that can't be deleted.
+        print(f"Cleanup warning: Failed to delete physical payload {pointer.physical_location} from {pointer.tier}: {e}")
+
+    # 2. Delete from DB
+    await db.delete(pointer)
+    await db.commit()
+    
+    return {"status": "success"}
+
+async def run_data_purge(db, redis, mongo, s3):
+    """Internal helper to run the cleanup logic."""
+    # 1. Fetch all projects with a retention policy
+    stmt = select(Project).where(Project.retention_hours != None)
+    result = await db.execute(stmt)
+    projects = result.scalars().all()
+    
+    total_cleaned = 0
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    
+    for project in projects:
+        cutoff = now - timedelta(hours=project.retention_hours)
+        
+        # Find expired pointers for this project
+        pointer_stmt = select(EscaPointer).where(
+            EscaPointer.project_id == project.id,
+            EscaPointer.created_at < cutoff
+        )
+        pointer_result = await db.execute(pointer_stmt)
+        expired_pointers = pointer_result.scalars().all()
+        
+        for pointer in expired_pointers:
+            try:
+                if pointer.tier == "redis":
+                    await redis.delete_payload(pointer.physical_location)
+                elif pointer.tier == "mongo":
+                    await mongo.delete_payload(pointer.physical_location)
+                elif pointer.tier == "s3":
+                    await s3.delete_payload(pointer.physical_location)
+            except Exception as e:
+                print(f"Batch cleanup warning: Failed to delete physical payload {pointer.physical_location}: {e}")
+            
+            await db.delete(pointer)
+            total_cleaned += 1
+            
+    await db.commit()
+    return total_cleaned
+
+@router.post("/cleanup", response_model=CleanupResponse)
+async def cleanup_expired_data(
+    db: AsyncSession = Depends(get_db),
+    redis = Depends(get_redis),
+    mongo = Depends(get_mongo),
+    s3 = Depends(get_s3)
+):
+    """
+    Purges data pointers and their associated physical files based on project retention policies.
+    """
+    cleaned_count = await run_data_purge(db, redis, mongo, s3)
+    return {"status": "success", "cleaned_count": cleaned_count}
+

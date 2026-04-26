@@ -3,10 +3,15 @@ from pydantic import BaseModel
 from typing import Optional
 from app.api.deps import get_esca_client
 from esca_sdk import EscaClient
-from e2b import Sandbox
+from app.config import settings
+from app.executor import DockerExecutor, K8sExecutor, SubprocessExecutor
+import os
 import json
 
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+
 router = APIRouter()
+security = HTTPBearer()
 
 class ExecutionRequest(BaseModel):
     esca_id: str
@@ -16,76 +21,95 @@ class ExecutionRequest(BaseModel):
 @router.post("/execute")
 async def execute_code(
     req: ExecutionRequest,
+    auth: HTTPAuthorizationCredentials = Depends(security),
     esca: EscaClient = Depends(get_esca_client)
 ):
+    api_key = auth.credentials
+    # Use the user's API key for broker calls instead of the internal one
+    esca.client.headers["Authorization"] = f"Bearer {api_key}"
+    
     # 1. Fetch metadata/url from broker
-    # We call the new /url endpoint I added to the broker
     try:
         url_resp = await esca.client.get(f"/esca/{req.esca_id}/url")
         if url_resp.status_code == 200:
             data_url = url_resp.json().get("url")
         else:
-            # Fallback or error if not S3
+            # Fallback for non-S3 tiers: use the internal broker URL
+            # When running in Docker, esca.base_url is http://esca-broker:7000
+            # which is reachable from sibling containers on the same network.
             data_url = f"{esca.base_url}/esca/{req.esca_id}"
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to reach broker: {str(e)}")
 
-    # 2. Spawn e2b sandbox
-    # Note: Requires E2B_API_KEY environment variable if not local
+    # 2. Determine and run execution mode
+    mode = settings.COMPUTE_MODE
+    if mode == "AUTO":
+        if os.getenv("KUBERNETES_SERVICE_HOST"):
+            mode = "K8S"
+        elif os.path.exists("/var/run/docker.sock"):
+            mode = "DOCKER"
+        elif settings.E2B_API_KEY:
+            mode = "E2B"
+        else:
+            mode = "SUBPROCESS"
+
     try:
-        # We'll use a simple sandbox flow. 
-        # In a real scenario, we'd inject the data_url as an environment variable or a pre-download script.
-        sandbox = Sandbox()
-        
-        # We can inject the URL into the sandbox environment
-        # e2b allows running shell commands and python code
-        
-        # Example of injecting the URL and running the code
-        # We'll wrap the user's code to fetch the data if it needs to
-        wrapped_code = f"""
-import requests
-import pandas as pd
-import io
+        if mode == "E2B":
+            from e2b import Sandbox
+            sandbox = await Sandbox.create(api_key=settings.E2B_API_KEY)
+            # Wrap code for e2b
+            wrapped_code = f"""
+import urllib.request
+import sys
 
 DATA_URL = "{data_url}"
-# Simple helper to get the data
+API_KEY = "{api_key}"
+
 def get_data():
-    r = requests.get(DATA_URL)
-    r.raise_for_status()
-    return r.content
+    req = urllib.request.Request(DATA_URL)
+    req.add_header("Authorization", f"Bearer {{API_KEY}}")
+    with urllib.request.urlopen(req) as response:
+        return response.read()
 
 {req.code}
 """
-        
-        execution = sandbox.run_python(wrapped_code)
-        
-        if execution.error:
+            execution = await sandbox.run_python(wrapped_code)
             result = {
-                "success": False,
-                "error": execution.error.message,
-                "stdout": execution.stdout,
-                "stderr": execution.stderr
-            }
-        else:
-            # We would also capture artifacts (logs, files, etc)
-            # For now, just return the results from stdout/logs
-            result = {
-                "success": True,
+                "success": not execution.error,
                 "stdout": execution.stdout,
                 "stderr": execution.stderr,
+                "error": execution.error.message if execution.error else None,
                 "logs": [log.message for log in execution.logs.stdout]
             }
-            
-        sandbox.close()
+            await sandbox.close()
         
+        else:
+            if mode == "K8S":
+                executor = K8sExecutor()
+            elif mode == "DOCKER":
+                executor = DockerExecutor()
+            else:
+                executor = SubprocessExecutor()
+            
+            exec_result = await executor.run_python(req.code, data_url, api_key)
+            result = {
+                "success": exec_result.success,
+                "stdout": exec_result.stdout,
+                "stderr": exec_result.stderr,
+                "error": exec_result.error,
+                "logs": exec_result.logs
+            }
+
         # 3. Post summary/result back to broker if needed
-        # The architecture says "output summarized results back to the system"
-        # We'll save the stdout as a new Esca ID
         if result["success"] and result["stdout"]:
-            save_resp = await esca.save_data(result["stdout"].encode("utf-8"))
-            result["result_esca_id"] = save_resp.get("esca_id")
+            try:
+                save_resp = await esca.save_data(result["stdout"].encode("utf-8"))
+                result["result_esca_id"] = save_resp.get("esca_id")
+            except:
+                # Non-critical if we can't save the result
+                pass
             
         return result
 
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Sandbox execution failed: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Execution failed ({mode}): {str(e)}")

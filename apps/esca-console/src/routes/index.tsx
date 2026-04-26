@@ -1,11 +1,33 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { Server, Database, Save, HardDrive, ArrowUpRight, Clock } from 'lucide-react'
+import { useStats } from '../api/queries'
+import { useFormatBytes } from '../hooks/useFormatBytes'
 
 export const Route = createFileRoute('/')({
   component: Dashboard,
 })
 
 function Dashboard() {
+  const { data: stats, isLoading } = useStats()
+
+  if (isLoading) {
+    return (
+      <div className="flex justify-center py-20">
+        <div className="w-8 h-8 border-2 border-bio-cyan border-t-transparent rounded-full animate-spin"></div>
+      </div>
+    )
+  }
+
+  const tierDistribution = stats?.tier_distribution || { redis: 0, mongo: 0, s3: 0 }
+  const totalStorage = stats?.total_storage_bytes || 0
+
+  const getPercentage = (value: number) => {
+    if (totalStorage === 0) return 0
+    return Math.round((value / totalStorage) * 100)
+  }
+
+  const { formatBytes } = useFormatBytes()
+
   return (
     <div className="space-y-8 animate-in fade-in duration-500">
       <div className="flex flex-col gap-1">
@@ -17,25 +39,25 @@ function Dashboard() {
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         <MetricCard
           title="Total Projects"
-          value="12"
-          change="+2"
+          value={stats?.total_projects.toString() || '0'}
+          change="Real-time"
           icon={<Database className="text-bio-cyan" size={20} />}
         />
         <MetricCard
           title="Active API Keys"
-          value="45"
-          change="+8"
+          value={stats?.total_keys.toString() || '0'}
+          change="Real-time"
           icon={<HardDrive className="text-esca-glow" size={20} />}
         />
         <MetricCard
-          title="Broker Throughput"
-          value="1.2 GB/s"
-          change="+12%"
+          title="Total Storage"
+          value={formatBytes(totalStorage)}
+          change="Aggregate"
           icon={<Save className="text-bio-cyan" size={20} />}
         />
         <MetricCard
-          title="Compute Uptime"
-          value="99.99%"
+          title="Compute Status"
+          value="Healthy"
           change="Stable"
           icon={<ActivityIcon className="text-esca-glow" size={20} />}
         />
@@ -46,29 +68,46 @@ function Dashboard() {
         <div className="lg:col-span-2 bg-abyss-800 border border-trench-border rounded-md p-6">
           <div className="flex items-center justify-between mb-6">
             <h3 className="text-lg font-semibold">Tiered Storage Distribution</h3>
-            <button className="text-bio-cyan text-sm hover:underline flex items-center gap-1">
-              View details <ArrowUpRight size={14} />
-            </button>
+            <Link
+              to="/pointers"
+              search={{ project_id: undefined }}
+              className="text-bio-cyan text-sm hover:underline flex items-center gap-1 font-medium transition-all hover:gap-2">
+              View all pointers <ArrowUpRight size={14} />
+            </Link>
           </div>
-          
+
           <div className="space-y-6">
-            <TierProgressBar label="Tier 1: Redis (High Speed)" percentage={15} colorClassName="bg-esca-glow" glowClassName="glow-esca" />
-            <TierProgressBar label="Tier 2: MongoDB (Reef)" percentage={45} colorClassName="bg-bio-cyan" glowClassName="glow-bio" />
-            <TierProgressBar label="Tier 3: MinIO / S3 (Abyss)" percentage={85} colorClassName="bg-trench-border" />
+            <TierProgressBar
+              label="Tier 1: Redis (High Speed)"
+              percentage={getPercentage(tierDistribution.redis)}
+              colorClassName="bg-esca-glow"
+              glowClassName="glow-esca"
+            />
+            <TierProgressBar
+              label="Tier 2: MongoDB (Reef)"
+              percentage={getPercentage(tierDistribution.mongo)}
+              colorClassName="bg-bio-cyan"
+              glowClassName="glow-bio"
+            />
+            <TierProgressBar
+              label="Tier 3: MinIO / S3 (Abyss)"
+              percentage={getPercentage(tierDistribution.s3)}
+              colorClassName="bg-trench-border"
+            />
           </div>
 
           <div className="mt-8 grid grid-cols-3 gap-4 pt-6 border-t border-trench-border">
             <div className="text-center">
               <p className="text-text-muted text-xs uppercase tracking-wider mb-1">In-Memory</p>
-              <p className="font-mono text-lg text-esca-glow">124 MB</p>
+              <p className="font-mono text-lg text-esca-glow">{formatBytes(tierDistribution.redis)}</p>
             </div>
             <div className="text-center">
               <p className="text-text-muted text-xs uppercase tracking-wider mb-1">Document</p>
-              <p className="font-mono text-lg text-bio-cyan">2.4 GB</p>
+              <p className="font-mono text-lg text-bio-cyan">{formatBytes(tierDistribution.mongo)}</p>
             </div>
             <div className="text-center">
               <p className="text-text-muted text-xs uppercase tracking-wider mb-1">Object</p>
-              <p className="font-mono text-lg text-text-primary">45.8 GB</p>
+              <p className="font-mono text-lg text-text-primary">{formatBytes(tierDistribution.s3)}</p>
             </div>
           </div>
         </div>
@@ -77,10 +116,9 @@ function Dashboard() {
         <div className="bg-abyss-800 border border-trench-border rounded-md p-6">
           <h3 className="text-lg font-semibold mb-6">Recent Activity</h3>
           <div className="space-y-4">
-            <ActivityItem title="API Key Reclaimed" time="2m ago" type="warning" />
-            <ActivityItem title="Project 'Alpha' created" time="15m ago" type="success" />
-            <ActivityItem title="S3 Bucket Threshold" time="1h ago" type="info" />
-            <ActivityItem title="Compute Sandbox Spawned" time="2h ago" type="success" />
+            <ActivityItem title="System connected to DB" time="Just now" type="success" />
+            <ActivityItem title="Stats synchronized" time="Now" type="info" />
+            <ActivityItem title="Monitoring active" time="Real-time" type="success" />
           </div>
         </div>
       </div>
@@ -113,8 +151,8 @@ function TierProgressBar({ label, percentage, colorClassName, glowClassName }: {
         <span className="text-text-muted font-mono">{percentage}%</span>
       </div>
       <div className="h-2 bg-abyss-900 rounded-full overflow-hidden border border-trench-border/50">
-        <div 
-          className={`h-full ${colorClassName} ${glowClassName || ''} rounded-full transition-all duration-1000`} 
+        <div
+          className={`h-full ${colorClassName} ${glowClassName || ''} rounded-full transition-all duration-1000`}
           style={{ width: `${percentage}%` }}
         />
       </div>

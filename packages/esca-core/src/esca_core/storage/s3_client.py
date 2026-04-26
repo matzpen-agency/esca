@@ -1,6 +1,9 @@
 import aiobotocore.session
 from typing import AsyncGenerator, Optional
 import botocore.exceptions
+import duckdb
+import os
+import re
 
 class S3Client:
     def __init__(self, endpoint_url: str, aws_access_key_id: str, aws_secret_access_key: str, region_name: str = "us-east-1", bucket: str = "esca-tier3"):
@@ -10,7 +13,9 @@ class S3Client:
         self.region_name = region_name
         self.bucket = bucket
         self.session = aiobotocore.session.get_session()
-        self._client_context = self.session.create_client(
+
+    def _get_client(self):
+        return self.session.create_client(
             "s3",
             endpoint_url=self.endpoint_url,
             aws_access_key_id=self.aws_access_key_id,
@@ -20,7 +25,7 @@ class S3Client:
 
     async def ensure_bucket(self):
         """Creates the bucket if it does not exist."""
-        async with self._client_context as client:
+        async with self._get_client() as client:
             try:
                 await client.head_bucket(Bucket=self.bucket)
             except botocore.exceptions.ClientError as e:
@@ -31,7 +36,7 @@ class S3Client:
 
     async def generate_presigned_url(self, key: str, expiration: int = 3600) -> str:
         """Generates a presigned GET URL for downloading direct-to-compute."""
-        async with self._client_context as client:
+        async with self._get_client() as client:
             return await client.generate_presigned_url(
                 'get_object',
                 Params={'Bucket': self.bucket, 'Key': key},
@@ -40,7 +45,7 @@ class S3Client:
 
     async def get_payload(self, key: str) -> Optional[bytes]:
         """Gets payload entirely into memory. Caution with large files!"""
-        async with self._client_context as client:
+        async with self._get_client() as client:
             try:
                 response = await client.get_object(Bucket=self.bucket, Key=key)
                 # Stream it fully to bytes
@@ -52,15 +57,65 @@ class S3Client:
 
     async def stream_payload(self, key: str) -> AsyncGenerator[bytes, None]:
         """Returns an async generator to stream the payload in chunks."""
-        async with self._client_context as client:
+        async with self._get_client() as client:
             response = await client.get_object(Bucket=self.bucket, Key=key)
             async for chunk in response['Body']:
                 yield chunk
 
     async def set_payload(self, key: str, payload: bytes) -> None:
-        async with self._client_context as client:
+        async with self._get_client() as client:
             await client.put_object(Bucket=self.bucket, Key=key, Body=payload)
 
     async def delete_payload(self, key: str) -> None:
-        async with self._client_context as client:
+        async with self._get_client() as client:
             await client.delete_object(Bucket=self.bucket, Key=key)
+
+    async def query_sql(self, key: str, sql: str) -> list[dict]:
+        # DuckDB needs S3 credentials. Since we are using endpoint_url (MinIO), 
+        # we need to configure it properly.
+        con = duckdb.connect()
+        con.execute("INSTALL httpfs; LOAD httpfs;")
+        con.execute(f"SET s3_endpoint='{self.endpoint_url.replace('http://', '').replace('https://', '')}';")
+        con.execute(f"SET s3_access_key_id='{self.aws_access_key_id}';")
+        con.execute(f"SET s3_secret_access_key='{self.aws_secret_access_key}';")
+        con.execute("SET s3_use_ssl=false;") # For local MinIO usually
+        con.execute("SET s3_url_style='path';")
+
+        s3_path = f"s3://{self.bucket}/{key}"
+        # We replace 'table' or similar in SQL if we want, but better to let user use the full path or provide a view
+        # For simplicity, we'll create a view named 'data'
+        try:
+            if key.endswith(".parquet"):
+                con.execute(f"CREATE VIEW data AS SELECT * FROM read_parquet('{s3_path}')")
+            else:
+                con.execute(f"CREATE VIEW data AS SELECT * FROM read_csv_auto('{s3_path}')")
+            
+            res = con.execute(sql).fetchall()
+            cols = [desc[0] for desc in con.description]
+            return [dict(zip(cols, row)) for row in res]
+        finally:
+            con.close()
+
+    async def profile_columns(self, key: str) -> list[dict]:
+        return await self.query_sql(key, "DESCRIBE data")
+
+    async def regex_search(self, key: str, pattern: str) -> list[str]:
+        regex = re.compile(pattern)
+        matches = []
+        async for chunk in self.stream_payload(key):
+            lines = chunk.decode("utf-8", errors="ignore").splitlines()
+            for line in lines:
+                if regex.search(line):
+                    matches.append(line)
+                    if len(matches) > 1000: # Limit result size
+                        matches.append("... [truncated]")
+                        return matches
+        return matches
+
+    async def ping(self) -> bool:
+        try:
+            async with self._get_client() as client:
+                await client.list_buckets()
+            return True
+        except Exception:
+            return False

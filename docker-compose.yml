@@ -77,6 +77,8 @@ services:
       BROKER_URL: "http://esca-broker:7000" # Internal connection to broker
       DATABASE_URL: ${DATABASE_URL}
       S3_ENDPOINT_URL: ${S3_ENDPOINT_URL}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
     depends_on:
       - esca-broker
       - postgres
