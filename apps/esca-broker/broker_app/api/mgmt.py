@@ -1,8 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Response, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
-from app.api.deps import get_db, get_redis, get_mongo, get_s3
+from broker_app.api.deps import get_db, get_redis, get_mongo, get_s3
 from esca_core.models import Project, ApiKey, EscaPointer
+from broker_app.api.logic import get_payload_from_tier
 from pydantic import BaseModel
 from sqlalchemy import func
 import uuid
@@ -10,7 +11,7 @@ import secrets
 import hashlib
 from sqlalchemy import delete
 from datetime import datetime, timedelta, timezone
-from app.config import settings
+from broker_app.config import settings
 
 router = APIRouter()
 
@@ -346,13 +347,7 @@ async def download_pointer(
     if not pointer:
         raise HTTPException(status_code=404, detail="Pointer not found")
 
-    data = None
-    if pointer.tier == "redis":
-        data = await redis.get_payload(pointer.physical_location)
-    elif pointer.tier == "mongo":
-        data = await mongo.get_payload(pointer.physical_location)
-    elif pointer.tier == "s3":
-        data = await s3.get_payload(pointer.physical_location)
+    data = await get_payload_from_tier(pointer, redis, mongo, s3)
 
     if data is None:
         raise HTTPException(status_code=404, detail="Physical payload not found in storage tier")

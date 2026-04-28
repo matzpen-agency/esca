@@ -15,4 +15,4 @@ WORKDIR /app/apps/esca-compute
 
 EXPOSE 7001
 
-CMD ["uv", "run", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "7001"]
+CMD ["uv", "run", "uvicorn", "compute_app.main:app", "--host", "0.0.0.0", "--port", "7001"]

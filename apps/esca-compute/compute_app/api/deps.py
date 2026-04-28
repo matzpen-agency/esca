@@ -1,5 +1,5 @@
 from esca_sdk import EscaClient
-from app.config import settings
+from compute_app.config import settings
 from fastapi import Request
 
 async def get_esca_client():

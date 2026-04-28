@@ -1,0 +1,393 @@
+import pytest
+import pytest_asyncio
+from httpx import AsyncClient, ASGITransport
+from unittest.mock import AsyncMock, MagicMock, patch
+import uuid
+import json
+from broker_app.main import app
+from broker_app.api.deps import get_db, get_redis, get_mongo, get_s3
+from broker_app.api.auth import get_current_api_key
+from esca_core.models import ApiKey, EscaPointer, Project
+
+# Test data
+TEST_API_KEY = "test_key_123"
+TEST_PROJECT_ID = uuid.uuid4()
+
+@pytest.fixture
+def mock_api_key():
+    return ApiKey(id=uuid.uuid4(), project_id=TEST_PROJECT_ID, key_hash="hash", is_active=True)
+
+@pytest.fixture
+def mock_project():
+    return Project(id=TEST_PROJECT_ID, name="Test Project", quota_bytes=10_000_000)
+
+@pytest_asyncio.fixture
+async def client(mock_db_session, mock_redis, mock_mongo, mock_s3, mock_api_key):
+    # Dependency overrides
+    app.dependency_overrides[get_db] = lambda: mock_db_session
+    app.dependency_overrides[get_redis] = lambda: mock_redis
+    app.dependency_overrides[get_mongo] = lambda: mock_mongo
+    app.dependency_overrides[get_s3] = lambda: mock_s3
+    app.dependency_overrides[get_current_api_key] = lambda: mock_api_key
+    
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        yield ac
+    
+    app.dependency_overrides.clear()
+
+@pytest.mark.asyncio
+async def test_save_data_redis(client, mock_db_session, mock_redis, mock_project):
+    # Mock project lookup
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = mock_project
+    mock_db_session.execute.return_value = mock_result
+    
+    payload = b"small payload"
+    response = await client.post("/esca/save", content=payload)
+    
+    assert response.status_code == 200
+    data = response.json()
+    assert "esca_id" in data
+    assert data["tier"] == "redis"
+    mock_redis.set_payload.assert_called_once()
+    mock_db_session.add.assert_called_once()
+    mock_db_session.commit.assert_called_once()
+
+@pytest.mark.asyncio
+async def test_get_data_success(client, mock_db_session, mock_redis):
+    esca_id = uuid.uuid4()
+    pointer = EscaPointer(
+        esca_id=esca_id,
+        project_id=TEST_PROJECT_ID,
+        tier="redis",
+        physical_location=str(esca_id),
+        size_bytes=100
+    )
+    
+    # Mock pointer lookup
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = pointer
+    mock_db_session.execute.return_value = mock_result
+    
+    mock_redis.get_payload.return_value = b"some data"
+    
+    response = await client.get(f"/esca/{esca_id}")
+    
+    assert response.status_code == 200
+    assert response.content == b"some data"
+
+@pytest.mark.asyncio
+async def test_get_data_not_found(client, mock_db_session):
+    esca_id = uuid.uuid4()
+    
+    # Mock pointer lookup returning None
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = None
+    mock_db_session.execute.return_value = mock_result
+    
+    response = await client.get(f"/esca/{esca_id}")
+    
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Pointer not found"
+
+@pytest.mark.asyncio
+async def test_validate_data_success(client, mock_db_session, mock_redis):
+    esca_id = uuid.uuid4()
+    pointer = EscaPointer(
+        esca_id=esca_id,
+        project_id=TEST_PROJECT_ID,
+        tier="redis",
+        physical_location=str(esca_id),
+        size_bytes=100
+    )
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = pointer
+    mock_db_session.execute.return_value = mock_result
+    
+    mock_redis.get_payload.return_value = json.dumps({"name": "test"}).encode()
+    
+    schema = {
+        "type": "object",
+        "properties": {"name": {"type": "string"}},
+        "required": ["name"]
+    }
+    
+    response = await client.post(f"/esca/{esca_id}/validate", json={"schema": schema})
+    
+    assert response.status_code == 200
+    assert response.json()["valid"] is True
+
+@pytest.mark.asyncio
+async def test_validate_data_failure(client, mock_db_session, mock_redis):
+    esca_id = uuid.uuid4()
+    pointer = EscaPointer(
+        esca_id=esca_id,
+        project_id=TEST_PROJECT_ID,
+        tier="redis",
+        physical_location=str(esca_id),
+        size_bytes=100
+    )
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = pointer
+    mock_db_session.execute.return_value = mock_result
+    
+    mock_redis.get_payload.return_value = json.dumps({"name": 123}).encode() # Invalid type
+    
+    schema = {
+        "type": "object",
+        "properties": {"name": {"type": "string"}},
+        "required": ["name"]
+    }
+    
+    response = await client.post(f"/esca/{esca_id}/validate", json={"schema": schema})
+    
+    assert response.status_code == 200
+    assert response.json()["valid"] is False
+    assert "error" in response.json()
+
+@pytest.mark.asyncio
+async def test_to_markdown_success(client, mock_db_session, mock_mongo):
+    esca_id = uuid.uuid4()
+    pointer = EscaPointer(
+        esca_id=esca_id,
+        project_id=TEST_PROJECT_ID,
+        tier="mongo",
+        physical_location=str(esca_id),
+        size_bytes=100
+    )
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = pointer
+    mock_db_session.execute.return_value = mock_result
+    
+    mock_mongo.get_payload.return_value = json.dumps([{"a": 1, "b": 2}]).encode()
+    
+    response = await client.post(f"/esca/{esca_id}/markdown", json={"fields": ["a"]})
+    
+    assert response.status_code == 200
+    assert "markdown" in response.json()
+    assert "| a |" in response.json()["markdown"]
+
+@pytest.mark.asyncio
+async def test_save_data_mongo(client, mock_db_session, mock_mongo, mock_project):
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = mock_project
+    mock_db_session.execute.return_value = mock_result
+    
+    # Mongo tier is for > 1MB and <= 50MB
+    payload = b"large" * 250000 # 1,250,000 bytes (> 1MB)
+    response = await client.post("/esca/save", content=payload)
+    
+    assert response.status_code == 200
+    assert response.json()["tier"] == "mongo"
+    mock_mongo.set_payload.assert_called_once()
+
+@pytest.mark.asyncio
+async def test_save_data_s3(client, mock_db_session, mock_s3, mock_project):
+    # Increase quota for S3 test
+    mock_project.quota_bytes = 100_000_000
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = mock_project
+    mock_db_session.execute.return_value = mock_result
+    
+    # S3 tier is for > 50MB
+    payload = b"huge" * 15_000_000 # 60,000,000 bytes (> 50MB)
+    response = await client.post("/esca/save", content=payload)
+    
+    assert response.status_code == 200
+    assert response.json()["tier"] == "s3"
+    mock_s3.set_payload.assert_called_once()
+
+@pytest.mark.asyncio
+async def test_list_pointers(client, mock_db_session):
+    pointers = [EscaPointer(esca_id=uuid.uuid4(), project_id=TEST_PROJECT_ID, tier="redis")]
+    mock_result = MagicMock()
+    mock_result.scalars.return_value.all.return_value = pointers
+    mock_db_session.execute.return_value = mock_result
+    
+    response = await client.get("/mgmt/pointers") # Note: pointers are in mgmt router
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+
+@pytest.mark.asyncio
+async def test_download_pointer(client, mock_db_session, mock_redis):
+    esca_id = uuid.uuid4()
+    pointer = EscaPointer(esca_id=esca_id, project_id=TEST_PROJECT_ID, tier="redis", physical_location="loc")
+    
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = pointer
+    mock_db_session.execute.return_value = mock_result
+    mock_redis.get_payload.return_value = b"data"
+    
+    response = await client.get(f"/mgmt/pointers/{esca_id}/download")
+    assert response.status_code == 200
+    assert response.content == b"data"
+    assert "attachment" in response.headers["Content-Disposition"]
+
+@pytest.mark.asyncio
+async def test_save_data_quota_exceeded(client, mock_db_session, mock_project):
+    mock_project.quota_bytes = 10
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = mock_project
+    mock_db_session.execute.return_value = mock_result
+    
+    response = await client.post("/esca/save", content=b"too much data")
+    assert response.status_code == 413
+    assert "quota" in response.json()["detail"]
+
+@pytest.mark.asyncio
+async def test_get_presigned_url_success(client, mock_db_session, mock_s3):
+    esca_id = uuid.uuid4()
+    pointer = EscaPointer(esca_id=esca_id, project_id=TEST_PROJECT_ID, tier="s3", physical_location="loc")
+    
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = pointer
+    mock_db_session.execute.return_value = mock_result
+    mock_s3.generate_presigned_url.return_value = "http://presigned"
+    
+    response = await client.get(f"/esca/{esca_id}/url")
+    assert response.status_code == 200
+    assert response.json()["url"] == "http://presigned"
+
+@pytest.mark.asyncio
+async def test_query_data_success(client, mock_db_session, mock_s3):
+    esca_id = uuid.uuid4()
+    pointer = EscaPointer(esca_id=esca_id, project_id=TEST_PROJECT_ID, tier="s3", physical_location="loc")
+    
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = pointer
+    mock_db_session.execute.return_value = mock_result
+    mock_s3.query_sql.return_value = [{"col": 1}]
+    
+    response = await client.post(f"/esca/{esca_id}/query", json={"sql": "SELECT *"})
+    assert response.status_code == 200
+    assert response.json()["result"] == [{"col": 1}]
+
+@pytest.mark.asyncio
+async def test_patch_data_success(client, mock_db_session, mock_mongo):
+    esca_id = uuid.uuid4()
+    pointer = EscaPointer(esca_id=esca_id, project_id=TEST_PROJECT_ID, tier="mongo", physical_location="loc")
+    
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = pointer
+    mock_db_session.execute.return_value = mock_result
+    
+    response = await client.post(f"/esca/{esca_id}/patch", json={"patch": {"": {"a": 1}}})
+    assert response.status_code == 200
+    mock_mongo.patch_document.assert_called_once()
+
+@pytest.mark.asyncio
+async def test_aggregate_data_success(client, mock_db_session, mock_mongo):
+    esca_id = uuid.uuid4()
+    pointer = EscaPointer(esca_id=esca_id, project_id=TEST_PROJECT_ID, tier="mongo", physical_location="loc")
+    
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = pointer
+    mock_db_session.execute.return_value = mock_result
+    mock_mongo.aggregate.return_value = [{"res": 1}]
+    
+    response = await client.post(f"/esca/{esca_id}/aggregate", json={"pipeline": []})
+    assert response.status_code == 200
+    assert response.json()["result"] == [{"res": 1}]
+
+@pytest.mark.asyncio
+async def test_diff_docs_success(client, mock_db_session, mock_mongo):
+    id1 = uuid.uuid4()
+    id2 = uuid.uuid4()
+    pointer1 = EscaPointer(esca_id=id1, project_id=TEST_PROJECT_ID, tier="mongo", physical_location="loc1")
+    pointer2 = EscaPointer(esca_id=id2, project_id=TEST_PROJECT_ID, tier="mongo", physical_location="loc2")
+    
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.side_effect = [pointer1, pointer2]
+    mock_db_session.execute.return_value = mock_result
+    
+    mock_mongo.get_payload.side_effect = [b'{"a": 1}', b'{"a": 2}']
+    
+    response = await client.post(f"/esca/{id1}/diff", json={"other_id": str(id2)})
+    assert response.status_code == 200
+    assert "diff" in response.json()
+
+@pytest.mark.asyncio
+async def test_diff_docs_cross_tier(client, mock_db_session, mock_redis, mock_mongo):
+    id1 = uuid.uuid4()
+    id2 = uuid.uuid4()
+    # One in Redis, one in Mongo
+    pointer1 = EscaPointer(esca_id=id1, project_id=TEST_PROJECT_ID, tier="redis", physical_location="loc1")
+    pointer2 = EscaPointer(esca_id=id2, project_id=TEST_PROJECT_ID, tier="mongo", physical_location="loc2")
+    
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.side_effect = [pointer1, pointer2]
+    mock_db_session.execute.return_value = mock_result
+    
+    mock_redis.get_payload.return_value = b'{"a": 1}'
+    mock_mongo.get_payload.return_value = b'{"a": 2}'
+    
+    response = await client.post(f"/esca/{id1}/diff", json={"other_id": str(id2)})
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data["diff"]) > 0
+    assert data["diff"][0]["action"] == "change"
+
+@pytest.mark.asyncio
+async def test_diff_docs_invalid_json(client, mock_db_session, mock_redis):
+    id1 = uuid.uuid4()
+    id2 = uuid.uuid4()
+    pointer1 = EscaPointer(esca_id=id1, project_id=TEST_PROJECT_ID, tier="redis", physical_location="loc1")
+    pointer2 = EscaPointer(esca_id=id2, project_id=TEST_PROJECT_ID, tier="redis", physical_location="loc2")
+    
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.side_effect = [pointer1, pointer2]
+    mock_db_session.execute.return_value = mock_result
+    
+    mock_redis.get_payload.side_effect = [b'{"a": 1}', b'not json']
+    
+    response = await client.post(f"/esca/{id1}/diff", json={"other_id": str(id2)})
+    assert response.status_code == 400
+    assert "not valid JSON" in response.json()["detail"]
+
+@pytest.mark.asyncio
+async def test_validate_data_not_found(client, mock_db_session):
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = None
+    mock_db_session.execute.return_value = mock_result
+    response = await client.post(f"/esca/{uuid.uuid4()}/validate", json={"schema": {}})
+    assert response.status_code == 404
+
+@pytest.mark.asyncio
+async def test_markdown_not_found(client, mock_db_session):
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = None
+    mock_db_session.execute.return_value = mock_result
+    response = await client.post(f"/esca/{uuid.uuid4()}/markdown", json={})
+    assert response.status_code == 404
+
+@pytest.mark.asyncio
+async def test_url_not_found(client, mock_db_session):
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = None
+    mock_db_session.execute.return_value = mock_result
+    response = await client.get(f"/esca/{uuid.uuid4()}/url")
+    assert response.status_code == 404
+
+@pytest.mark.asyncio
+async def test_query_not_found(client, mock_db_session):
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = None
+    mock_db_session.execute.return_value = mock_result
+    response = await client.post(f"/esca/{uuid.uuid4()}/query", json={"sql": ""})
+    assert response.status_code == 404
+
+@pytest.mark.asyncio
+async def test_patch_not_found(client, mock_db_session):
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = None
+    mock_db_session.execute.return_value = mock_result
+    response = await client.post(f"/esca/{uuid.uuid4()}/patch", json={"patch": {}})
+    assert response.status_code == 404
+
+@pytest.mark.asyncio
+async def test_aggregate_not_found(client, mock_db_session):
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = None
+    mock_db_session.execute.return_value = mock_result
+    response = await client.post(f"/esca/{uuid.uuid4()}/aggregate", json={"pipeline": []})
+    assert response.status_code == 404

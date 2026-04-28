@@ -1,6 +1,8 @@
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
     DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/esca"
     REDIS_URL: str = "redis://localhost:6379/0"
     MONGO_URL: str = "mongodb://localhost:27017"
@@ -11,7 +13,6 @@ class Settings(BaseSettings):
     MIN_RETENTION_HOURS: int = 1
     MAX_RETENTION_HOURS: int = 168  # 7 days
     
-    class Config:
-        env_file = ".env"
+    MAX_RETENTION_HOURS: int = 168  # 7 days
 
 settings = Settings()

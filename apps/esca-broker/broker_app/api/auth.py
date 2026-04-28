@@ -2,7 +2,7 @@ from fastapi import Security, HTTPException, status, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
-from app.api.deps import get_db, get_redis
+from broker_app.api.deps import get_db, get_redis
 from esca_core.models import ApiKey
 from esca_core.storage.redis_client import RedisClient
 import datetime

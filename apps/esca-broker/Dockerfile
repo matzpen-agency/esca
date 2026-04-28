@@ -15,4 +15,4 @@ WORKDIR /app/apps/esca-broker
 
 EXPOSE 7000
 
-CMD ["uv", "run", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "7000"]
+CMD ["uv", "run", "uvicorn", "broker_app.main:app", "--host", "0.0.0.0", "--port", "7000"]

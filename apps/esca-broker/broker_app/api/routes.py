@@ -1,12 +1,13 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
-from app.api.deps import get_db, get_redis, get_mongo, get_s3
-from app.api.auth import get_current_api_key
+from broker_app.api.deps import get_db, get_redis, get_mongo, get_s3
+from broker_app.api.auth import get_current_api_key
 from esca_core.models import ApiKey, EscaPointer, Project
 import uuid
 import json
 from esca_core.utils import validate_json_schema, json_to_markdown, json_diff
+from broker_app.api.logic import get_payload_from_tier
 
 router = APIRouter()
 
@@ -76,13 +77,7 @@ async def get_data(
     if not pointer:
         raise HTTPException(status_code=404, detail="Pointer not found")
 
-    data = None
-    if pointer.tier == "redis":
-        data = await redis.get_payload(pointer.physical_location)
-    elif pointer.tier == "mongo":
-        data = await mongo.get_payload(pointer.physical_location)
-    elif pointer.tier == "s3":
-        data = await s3.get_payload(pointer.physical_location)
+    data = await get_payload_from_tier(pointer, redis, mongo, s3)
 
     if data is None:
         raise HTTPException(status_code=404, detail="Physical payload not found")
@@ -253,13 +248,7 @@ async def validate_data(
     pointer = await _get_pointer(esca_id, api_key.project_id, db)
     
     # Fetch data from the correct tier
-    data_bytes = None
-    if pointer.tier == "redis":
-        data_bytes = await redis.get_payload(pointer.physical_location)
-    elif pointer.tier == "mongo":
-        data_bytes = await mongo.get_payload(pointer.physical_location)
-    elif pointer.tier == "s3":
-        data_bytes = await s3.get_payload(pointer.physical_location)
+    data_bytes = await get_payload_from_tier(pointer, redis, mongo, s3)
     
     if not data_bytes:
         raise HTTPException(status_code=404, detail="Document not found")
@@ -287,13 +276,7 @@ async def to_markdown(
     fields = payload.get("fields")
     
     # Fetch data from the correct tier
-    data_bytes = None
-    if pointer.tier == "redis":
-        data_bytes = await redis.get_payload(pointer.physical_location)
-    elif pointer.tier == "mongo":
-        data_bytes = await mongo.get_payload(pointer.physical_location)
-    elif pointer.tier == "s3":
-        data_bytes = await s3.get_payload(pointer.physical_location)
+    data_bytes = await get_payload_from_tier(pointer, redis, mongo, s3)
     
     if not data_bytes:
         raise HTTPException(status_code=404, detail="Data not found in storage tier")
@@ -312,7 +295,9 @@ async def diff_docs(
     payload: dict,
     api_key: ApiKey = Depends(get_current_api_key),
     db: AsyncSession = Depends(get_db),
-    mongo = Depends(get_mongo)
+    redis = Depends(get_redis),
+    mongo = Depends(get_mongo),
+    s3 = Depends(get_s3)
 ):
     pointer1 = await _get_pointer(esca_id, api_key.project_id, db)
     other_id = payload.get("other_id")
@@ -321,13 +306,23 @@ async def diff_docs(
     
     pointer2 = await _get_pointer(uuid.UUID(other_id), api_key.project_id, db)
     
-    doc1 = json.loads(await mongo.get_payload(pointer1.physical_location))
-    doc2 = json.loads(await mongo.get_payload(pointer2.physical_location))
+    # Tier-agnostic JSON fetching
+    data1 = await get_payload_from_tier(pointer1, redis, mongo, s3)
+    data2 = await get_payload_from_tier(pointer2, redis, mongo, s3)
+    
+    if not data1 or not data2:
+        raise HTTPException(status_code=404, detail="One or both documents not found in storage")
+
+    try:
+        doc1 = json.loads(data1)
+        doc2 = json.loads(data2)
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="One or both documents are not valid JSON")
     
     diff = json_diff(doc1, doc2)
     return {"diff": diff}
 
-async def _get_pointer(esca_id: uuid.UUID, project_id: int, db: AsyncSession) -> EscaPointer:
+async def _get_pointer(esca_id: uuid.UUID, project_id: uuid.UUID, db: AsyncSession) -> EscaPointer:
     stmt = select(EscaPointer).where(
         EscaPointer.esca_id == esca_id, 
         EscaPointer.project_id == project_id

@@ -1,5 +1,5 @@
 from fastapi import FastAPI
-from app.api.routes import router
+from compute_app.api.routes import router
 from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI(title="Esca Compute API")

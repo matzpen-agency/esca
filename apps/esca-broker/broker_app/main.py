@@ -1,13 +1,13 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.config import settings
+from broker_app.config import settings
 from esca_core.storage.redis_client import RedisClient
 from esca_core.storage.mongo_client import MongoClient
 from esca_core.storage.s3_client import S3Client
 import asyncio
-from app.api.mgmt import run_data_purge
-from app.api.deps import engine
+from broker_app.api.mgmt import run_data_purge
+from broker_app.api.deps import engine
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -63,8 +63,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-from app.api.routes import router
-from app.api.mgmt import router as mgmt_router
+from broker_app.api.routes import router
+from broker_app.api.mgmt import router as mgmt_router
 app.include_router(router, prefix="/esca")
 app.include_router(mgmt_router, prefix="/mgmt")
 

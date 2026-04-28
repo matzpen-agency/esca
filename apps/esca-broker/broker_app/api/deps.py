@@ -1,6 +1,6 @@
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from fastapi import Request
-from app.config import settings
+from broker_app.config import settings
 
 engine = create_async_engine(settings.DATABASE_URL, echo=False)
 

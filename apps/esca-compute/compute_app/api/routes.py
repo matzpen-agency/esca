@@ -1,10 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Optional
-from app.api.deps import get_esca_client
+from compute_app.api.deps import get_esca_client
 from esca_sdk import EscaClient
-from app.config import settings
-from app.executor import DockerExecutor, K8sExecutor, SubprocessExecutor
+from compute_app.config import settings
+from compute_app.executor import DockerExecutor, K8sExecutor, SubprocessExecutor
 import os
 import json
 

@@ -106,10 +106,10 @@ class S3Client:
             lines = chunk.decode("utf-8", errors="ignore").splitlines()
             for line in lines:
                 if regex.search(line):
-                    matches.append(line)
-                    if len(matches) > 1000: # Limit result size
+                    if len(matches) >= 1000: # Limit result size
                         matches.append("... [truncated]")
                         return matches
+                    matches.append(line)
         return matches
 
     async def ping(self) -> bool:
