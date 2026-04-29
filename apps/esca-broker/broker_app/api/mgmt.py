@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Response, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 from broker_app.api.deps import get_db, get_redis, get_mongo, get_s3
-from esca_core.models import Project, ApiKey, EscaPointer
+from esca_core.models import Project, ApiKey, EscaPointer, ProjectMember, ProjectRole, User
 from broker_app.api.logic import get_payload_from_tier
 from pydantic import BaseModel
 from sqlalchemy import func
@@ -12,6 +12,7 @@ import hashlib
 from sqlalchemy import delete
 from datetime import datetime, timedelta, timezone
 from broker_app.config import settings
+from broker_app.api.auth import get_current_user, require_admin, require_project_role
 
 router = APIRouter()
 
@@ -26,6 +27,9 @@ class ProjectUpdate(BaseModel):
     name: str | None = None
     quota_bytes: int | None = None
     retention_hours: int | None = None
+
+class ProjectWithRole(Project):
+    role: ProjectRole
 
 
 class ApiKeyCreate(BaseModel):
@@ -68,17 +72,31 @@ class CleanupResponse(BaseModel):
 
 # --- Project Routes ---
 
-@router.get("/projects", response_model=list[Project])
-async def list_projects(db: AsyncSession = Depends(get_db)):
-    stmt = select(Project).order_by(Project.name)
-    result = await db.execute(stmt)
-    return result.scalars().all()
+@router.get("/projects", response_model=list[ProjectWithRole])
+async def list_projects(
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user)
+):
+    if user.is_admin:
+        # Admins see all projects and have MANAGER role for all
+        stmt = select(Project).order_by(Project.name)
+        result = await db.execute(stmt)
+        projects = result.scalars().all()
+        return [ProjectWithRole(**p.model_dump(), role=ProjectRole.MANAGER) for p in projects]
+    else:
+        # Regular users see projects they are members of
+        stmt = select(Project, ProjectMember.role).join(ProjectMember).where(ProjectMember.user_id == user.id).order_by(Project.name)
+        result = await db.execute(stmt)
+        return [ProjectWithRole(**p.model_dump(), role=role) for p, role in result.all()]
 
 @router.post("/projects")
-async def create_project(project_in: ProjectCreate, db: AsyncSession = Depends(get_db)):
+async def create_project(
+    project_in: ProjectCreate, 
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user)
+):
     # Validation
     if project_in.retention_hours is not None:
-        
         if project_in.retention_hours < settings.MIN_RETENTION_HOURS or project_in.retention_hours > settings.MAX_RETENTION_HOURS:
             raise HTTPException(
                 status_code=400, 
@@ -92,6 +110,10 @@ async def create_project(project_in: ProjectCreate, db: AsyncSession = Depends(g
     )
     db.add(project)
     try:
+        await db.flush()
+        # Add creator as manager
+        pm = ProjectMember(project_id=project.id, user_id=user.id, role=ProjectRole.MANAGER)
+        db.add(pm)
         await db.commit()
         await db.refresh(project)
     except Exception as e:
@@ -104,7 +126,8 @@ async def create_project(project_in: ProjectCreate, db: AsyncSession = Depends(g
 async def update_project(
     project_id: uuid.UUID, 
     project_in: ProjectUpdate, 
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    member: ProjectMember = Depends(require_project_role(ProjectRole.DEVELOPER))
 ):
     stmt = select(Project).where(Project.id == project_id)
     result = await db.execute(stmt)
@@ -113,7 +136,6 @@ async def update_project(
         raise HTTPException(status_code=404, detail="Project not found")
     
     if project_in.retention_hours is not None:
-        
         if project_in.retention_hours < settings.MIN_RETENTION_HOURS or project_in.retention_hours > settings.MAX_RETENTION_HOURS:
             raise HTTPException(
                 status_code=400, 
@@ -139,7 +161,8 @@ async def delete_project(
     db: AsyncSession = Depends(get_db),
     redis = Depends(get_redis),
     mongo = Depends(get_mongo),
-    s3 = Depends(get_s3)
+    s3 = Depends(get_s3),
+    member: ProjectMember = Depends(require_project_role(ProjectRole.MANAGER))
 ):
     stmt = select(Project).where(Project.id == project_id)
     result = await db.execute(stmt)
@@ -161,14 +184,12 @@ async def delete_project(
             elif pointer.tier == "s3":
                 await s3.delete_payload(pointer.physical_location)
         except Exception as e:
-            # We log the error but proceed with database cleanup
             print(f"Warning: Failed to delete physical payload {pointer.physical_location} from {pointer.tier}: {e}")
     
-    
-    # 2. Bulk delete metadata in correct order (dependents first)
-    # We use execute(delete(...)) to perform efficient bulk deletion and avoid session conflicts
+    # 2. Bulk delete metadata
     await db.execute(delete(EscaPointer).where(EscaPointer.project_id == project_id))
     await db.execute(delete(ApiKey).where(ApiKey.project_id == project_id))
+    await db.execute(delete(ProjectMember).where(ProjectMember.project_id == project_id))
     await db.execute(delete(Project).where(Project.id == project_id))
     
     await db.commit()
@@ -179,21 +200,37 @@ async def delete_project(
 # --- API Key Routes ---
 
 @router.get("/keys", response_model=list[ApiKey])
-async def list_keys(project_id: uuid.UUID | None = None, db: AsyncSession = Depends(get_db)):
-    stmt = select(ApiKey)
+async def list_keys(
+    project_id: uuid.UUID | None = Query(None), 
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user)
+):
     if project_id:
-        stmt = stmt.where(ApiKey.project_id == project_id)
+        await require_project_role(ProjectRole.GUEST)(project_id, user, db)
+        stmt = select(ApiKey).where(ApiKey.project_id == project_id)
+    else:
+        # Return keys for all projects the user is a member of
+        if user.is_admin:
+            stmt = select(ApiKey)
+        else:
+            stmt = select(ApiKey).join(ProjectMember, ApiKey.project_id == ProjectMember.project_id).where(ProjectMember.user_id == user.id)
+            
     result = await db.execute(stmt)
     return result.scalars().all()
 
 @router.post("/keys")
-async def create_key(key_in: ApiKeyCreate, db: AsyncSession = Depends(get_db)):
+async def create_key(
+    key_in: ApiKeyCreate, 
+    db: AsyncSession = Depends(get_db),
+    member: ProjectMember = Depends(require_project_role(ProjectRole.DEVELOPER))
+):
     # Generate a raw key
     raw_key = f"esca_{secrets.token_urlsafe(32)}"
     key_hash = hashlib.sha256(raw_key.encode()).hexdigest()
     
     api_key = ApiKey(
         project_id=key_in.project_id,
+        user_id=member.user_id,
         key_hash=key_hash,
         label=key_in.label
     )
@@ -205,7 +242,6 @@ async def create_key(key_in: ApiKeyCreate, db: AsyncSession = Depends(get_db)):
         await db.rollback()
         raise HTTPException(status_code=400, detail=str(e))
     
-    # Return the raw key ONLY once
     return {
         "id": api_key.id,
         "project_id": api_key.project_id,
@@ -215,12 +251,19 @@ async def create_key(key_in: ApiKeyCreate, db: AsyncSession = Depends(get_db)):
     }
 
 @router.delete("/keys/{key_id}")
-async def delete_key(key_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
+async def delete_key(
+    key_id: uuid.UUID, 
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user)
+):
     stmt = select(ApiKey).where(ApiKey.id == key_id)
     result = await db.execute(stmt)
     api_key = result.scalar_one_or_none()
     if not api_key:
         raise HTTPException(status_code=404, detail="API key not found")
+    
+    # Check permissions for the project the key belongs to
+    await require_project_role(ProjectRole.DEVELOPER)(api_key.project_id, user, db)
     
     await db.delete(api_key)
     await db.commit()
@@ -229,7 +272,10 @@ async def delete_key(key_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
 # --- Stats Route ---
 
 @router.get("/stats", response_model=StatsResponse)
-async def get_stats(db: AsyncSession = Depends(get_db)):
+async def get_stats(
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user)
+):
     # Project count
     project_stmt = select(func.count(Project.id))
     project_result = await db.execute(project_stmt)
@@ -277,7 +323,8 @@ async def get_health(
     db: AsyncSession = Depends(get_db),
     redis = Depends(get_redis),
     mongo = Depends(get_mongo),
-    s3 = Depends(get_s3)
+    s3 = Depends(get_s3),
+    admin: User = Depends(require_admin)
 ):
     health = {
         "postgres": "down",
@@ -307,7 +354,6 @@ async def get_health(
             health["s3"] = "up"
     except Exception: pass
 
-    
     if all(v == "up" for k, v in health.items() if k != "status"):
         health["status"] = "healthy"
     elif any(v == "up" for k, v in health.items() if k != "status"):
@@ -320,15 +366,22 @@ async def get_health(
 @router.get("/pointers", response_model=list[EscaPointer])
 async def list_pointers(
     project_id: list[uuid.UUID] = Query(None), 
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user)
 ):
-    stmt = select(EscaPointer)
-    if project_id:
-        stmt = stmt.where(EscaPointer.project_id.in_(project_id))
+    if not project_id:
+        # If no project_id provided, return pointers from all projects the user is a member of
+        if user.is_admin:
+            stmt = select(EscaPointer)
+        else:
+            stmt = select(EscaPointer).join(ProjectMember, EscaPointer.project_id == ProjectMember.project_id).where(ProjectMember.user_id == user.id)
+    else:
+        # Validate access to each project_id
+        for pid in project_id:
+            await require_project_role(ProjectRole.GUEST)(pid, user, db)
+        stmt = select(EscaPointer).where(EscaPointer.project_id.in_(project_id))
     
-    # Order by newest first
     stmt = stmt.order_by(EscaPointer.created_at.desc())
-    
     result = await db.execute(stmt)
     return result.scalars().all()
 
@@ -338,7 +391,8 @@ async def download_pointer(
     db: AsyncSession = Depends(get_db),
     redis = Depends(get_redis),
     mongo = Depends(get_mongo),
-    s3 = Depends(get_s3)
+    s3 = Depends(get_s3),
+    user: User = Depends(get_current_user)
 ):
     stmt = select(EscaPointer).where(EscaPointer.esca_id == esca_id)
     result = await db.execute(stmt)
@@ -347,8 +401,9 @@ async def download_pointer(
     if not pointer:
         raise HTTPException(status_code=404, detail="Pointer not found")
 
-    data = await get_payload_from_tier(pointer, redis, mongo, s3)
+    await require_project_role(ProjectRole.GUEST)(pointer.project_id, user, db)
 
+    data = await get_payload_from_tier(pointer, redis, mongo, s3)
     if data is None:
         raise HTTPException(status_code=404, detail="Physical payload not found in storage tier")
 
@@ -376,7 +431,8 @@ async def delete_pointer(
     db: AsyncSession = Depends(get_db),
     redis = Depends(get_redis),
     mongo = Depends(get_mongo),
-    s3 = Depends(get_s3)
+    s3 = Depends(get_s3),
+    user: User = Depends(get_current_user)
 ):
     stmt = select(EscaPointer).where(EscaPointer.esca_id == esca_id)
     result = await db.execute(stmt)
@@ -385,23 +441,17 @@ async def delete_pointer(
     if not pointer:
         raise HTTPException(status_code=404, detail="Pointer not found")
     
-    # 1. Delete from physical storage (Ensuring compliance with requirements)
+    await require_project_role(ProjectRole.DEVELOPER)(pointer.project_id, user, db)
+    
     try:
-        if pointer.tier == "redis":
-            await redis.delete_payload(pointer.physical_location)
-        elif pointer.tier == "mongo":
-            await mongo.delete_payload(pointer.physical_location)
-        elif pointer.tier == "s3":
-            await s3.delete_payload(pointer.physical_location)
+        if pointer.tier == "redis": await redis.delete_payload(pointer.physical_location)
+        elif pointer.tier == "mongo": await mongo.delete_payload(pointer.physical_location)
+        elif pointer.tier == "s3": await s3.delete_payload(pointer.physical_location)
     except Exception as e:
-        # We log the error but proceed with database cleanup to ensure 
-        # the system doesn't get stuck with "ghost" pointers that can't be deleted.
-        print(f"Cleanup warning: Failed to delete physical payload {pointer.physical_location} from {pointer.tier}: {e}")
+        print(f"Cleanup warning: {e}")
 
-    # 2. Delete from DB
     await db.delete(pointer)
     await db.commit()
-    
     return {"status": "success"}
 
 async def run_data_purge(db, redis, mongo, s3):
@@ -447,11 +497,11 @@ async def cleanup_expired_data(
     db: AsyncSession = Depends(get_db),
     redis = Depends(get_redis),
     mongo = Depends(get_mongo),
-    s3 = Depends(get_s3)
+    s3 = Depends(get_s3),
+    admin: User = Depends(require_admin)
 ):
     """
     Purges data pointers and their associated physical files based on project retention policies.
     """
     cleaned_count = await run_data_purge(db, redis, mongo, s3)
     return {"status": "success", "cleaned_count": cleaned_count}
-

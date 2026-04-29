@@ -11,9 +11,12 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as ProjectsRouteImport } from './routes/projects'
 import { Route as PointersRouteImport } from './routes/pointers'
+import { Route as LoginRouteImport } from './routes/login'
 import { Route as KeysRouteImport } from './routes/keys'
+import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as LoginCallbackRouteImport } from './routes/login.callback'
 
 const ProjectsRoute = ProjectsRouteImport.update({
   id: '/projects',
@@ -25,9 +28,19 @@ const PointersRoute = PointersRouteImport.update({
   path: '/pointers',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const KeysRoute = KeysRouteImport.update({
   id: '/keys',
   path: '/keys',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DashboardRoute = DashboardRouteImport.update({
+  id: '/dashboard',
+  path: '/dashboard',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdminRoute = AdminRouteImport.update({
@@ -40,41 +53,82 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LoginCallbackRoute = LoginCallbackRouteImport.update({
+  id: '/callback',
+  path: '/callback',
+  getParentRoute: () => LoginRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
+  '/dashboard': typeof DashboardRoute
   '/keys': typeof KeysRoute
+  '/login': typeof LoginRouteWithChildren
   '/pointers': typeof PointersRoute
   '/projects': typeof ProjectsRoute
+  '/login/callback': typeof LoginCallbackRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
+  '/dashboard': typeof DashboardRoute
   '/keys': typeof KeysRoute
+  '/login': typeof LoginRouteWithChildren
   '/pointers': typeof PointersRoute
   '/projects': typeof ProjectsRoute
+  '/login/callback': typeof LoginCallbackRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
+  '/dashboard': typeof DashboardRoute
   '/keys': typeof KeysRoute
+  '/login': typeof LoginRouteWithChildren
   '/pointers': typeof PointersRoute
   '/projects': typeof ProjectsRoute
+  '/login/callback': typeof LoginCallbackRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/admin' | '/keys' | '/pointers' | '/projects'
+  fullPaths:
+    | '/'
+    | '/admin'
+    | '/dashboard'
+    | '/keys'
+    | '/login'
+    | '/pointers'
+    | '/projects'
+    | '/login/callback'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/admin' | '/keys' | '/pointers' | '/projects'
-  id: '__root__' | '/' | '/admin' | '/keys' | '/pointers' | '/projects'
+  to:
+    | '/'
+    | '/admin'
+    | '/dashboard'
+    | '/keys'
+    | '/login'
+    | '/pointers'
+    | '/projects'
+    | '/login/callback'
+  id:
+    | '__root__'
+    | '/'
+    | '/admin'
+    | '/dashboard'
+    | '/keys'
+    | '/login'
+    | '/pointers'
+    | '/projects'
+    | '/login/callback'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRoute: typeof AdminRoute
+  DashboardRoute: typeof DashboardRoute
   KeysRoute: typeof KeysRoute
+  LoginRoute: typeof LoginRouteWithChildren
   PointersRoute: typeof PointersRoute
   ProjectsRoute: typeof ProjectsRoute
 }
@@ -95,11 +149,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PointersRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/keys': {
       id: '/keys'
       path: '/keys'
       fullPath: '/keys'
       preLoaderRoute: typeof KeysRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/dashboard': {
+      id: '/dashboard'
+      path: '/dashboard'
+      fullPath: '/dashboard'
+      preLoaderRoute: typeof DashboardRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin': {
@@ -116,13 +184,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/login/callback': {
+      id: '/login/callback'
+      path: '/callback'
+      fullPath: '/login/callback'
+      preLoaderRoute: typeof LoginCallbackRouteImport
+      parentRoute: typeof LoginRoute
+    }
   }
 }
+
+interface LoginRouteChildren {
+  LoginCallbackRoute: typeof LoginCallbackRoute
+}
+
+const LoginRouteChildren: LoginRouteChildren = {
+  LoginCallbackRoute: LoginCallbackRoute,
+}
+
+const LoginRouteWithChildren = LoginRoute._addFileChildren(LoginRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRoute,
+  DashboardRoute: DashboardRoute,
   KeysRoute: KeysRoute,
+  LoginRoute: LoginRouteWithChildren,
   PointersRoute: PointersRoute,
   ProjectsRoute: ProjectsRoute,
 }

@@ -1,18 +1,19 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { Database, Plus, Trash2, ShieldCheck, HardDrive, Edit2, Check, X } from 'lucide-react'
+import { Database, Plus, Trash2, ShieldCheck, HardDrive, Edit2, Check, X, Users } from 'lucide-react'
+import { Members } from '../components/Members'
 import { useState } from 'react'
 import { useProjects, useCreateProject, useDeleteProject, useUpdateProject, useCleanup } from '../api/queries'
+import { useAuth } from '../hooks/useAuth'
 
 export const Route = createFileRoute('/projects')({
   component: ProjectsPage,
 })
 
-import type { components } from '../api/schema'
-
-type Project = components['schemas']['Project']
+import type { Project } from '../api/types'
 
 
 function ProjectsPage() {
+  const { user } = useAuth()
   const { data: projects = [], isLoading } = useProjects()
   const createProject = useCreateProject()
   const deleteProject = useDeleteProject()
@@ -66,13 +67,15 @@ function ProjectsPage() {
           <p className="text-text-muted">Manage your Esca projects and their quotas.</p>
         </div>
         <div className="flex gap-4">
-          <button 
-            onClick={handleRunCleanup}
-            disabled={isCleaning}
-            className="border border-esca-glow/30 text-esca-glow px-4 py-2 rounded-md font-semibold flex items-center gap-2 hover:bg-esca-glow/10 transition-all disabled:opacity-50"
-          >
-            {isCleaning ? 'Cleaning...' : 'Run Cleanup'}
-          </button>
+          {user?.is_admin && (
+            <button 
+              onClick={handleRunCleanup}
+              disabled={isCleaning}
+              className="border border-esca-glow/30 text-esca-glow px-4 py-2 rounded-md font-semibold flex items-center gap-2 hover:bg-esca-glow/10 transition-all disabled:opacity-50"
+            >
+              {isCleaning ? 'Cleaning...' : 'Run Cleanup'}
+            </button>
+          )}
           <button 
             onClick={() => setIsCreating(true)}
             className="bg-esca-glow text-abyss-900 px-4 py-2 rounded-md font-semibold flex items-center gap-2 hover:opacity-90 transition-all glow-esca"
@@ -158,6 +161,7 @@ function ProjectsPage() {
 
 function ProjectCard({ project, onDelete }: { project: Project; onDelete: () => void }) {
   const updateProject = useUpdateProject()
+  const [showMembers, setShowMembers] = useState(false)
   const [isEditing, setIsEditing] = useState(false)
   const [editName, setEditName] = useState(project.name)
   const [editRetention, setEditRetention] = useState<number | ''>(project.retention_hours || '')
@@ -179,7 +183,7 @@ function ProjectCard({ project, onDelete }: { project: Project; onDelete: () => 
   }
 
   return (
-    <div className="bg-abyss-800 border border-trench-border rounded-md p-6 hover:border-bio-cyan/30 transition-all group">
+    <div className={`bg-abyss-800 border ${showMembers ? 'border-bio-cyan/50 shadow-[0_0_20px_rgba(0,255,242,0.1)]' : 'border-trench-border'} rounded-md p-6 hover:border-bio-cyan/30 transition-all group h-full flex flex-col`}>
       <div className="flex justify-between items-start mb-4">
         <div className="flex items-center gap-3 flex-1">
           <div className="w-10 h-10 bg-abyss-900 rounded-md border border-trench-border flex items-center justify-center text-bio-cyan shrink-0">
@@ -225,71 +229,96 @@ function ProjectCard({ project, onDelete }: { project: Project; onDelete: () => 
           ) : (
             <>
               <button 
-                onClick={() => setIsEditing(true)}
-                className="p-2 text-text-muted hover:text-bio-cyan hover:bg-abyss-700 rounded-md transition-all opacity-0 group-hover:opacity-100"
-                title="Edit Project"
+                onClick={() => setShowMembers(!showMembers)}
+                className={`p-2 rounded-md transition-all ${showMembers ? 'text-bio-cyan bg-bio-cyan/10' : 'text-text-muted hover:text-bio-cyan hover:bg-abyss-700 opacity-0 group-hover:opacity-100'}`}
+                title="Manage Members"
               >
-                <Edit2 size={16} />
+                <Users size={16} />
               </button>
-              <button 
-                onClick={onDelete}
-                className="p-2 text-text-muted hover:text-esca-glow hover:bg-abyss-700 rounded-md transition-all opacity-0 group-hover:opacity-100"
-                title="Delete Project"
-              >
-                <Trash2 size={16} />
-              </button>
+              {(project.role === 'manager') && (
+                <>
+                  <button 
+                    onClick={() => setIsEditing(true)}
+                    className="p-2 text-text-muted hover:text-bio-cyan hover:bg-abyss-700 rounded-md transition-all opacity-0 group-hover:opacity-100"
+                    title="Edit Project"
+                  >
+                    <Edit2 size={16} />
+                  </button>
+                  <button 
+                    onClick={onDelete}
+                    className="p-2 text-text-muted hover:text-esca-glow hover:bg-abyss-700 rounded-md transition-all opacity-0 group-hover:opacity-100"
+                    title="Delete Project"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </>
+              )}
             </>
           )}
         </div>
       </div>
       
-      <div className="space-y-4">
-        <div className="flex justify-between items-end">
-          <div>
-            <p className="text-xs uppercase tracking-wider text-text-muted mb-1">Quota</p>
-            <p className="font-mono text-bio-cyan">{quotaGB} GB</p>
+      {!showMembers ? (
+        <div className="space-y-4 animate-in fade-in slide-in-from-top-1 duration-300">
+          <div className="flex justify-between items-end">
+            <div>
+              <p className="text-xs uppercase tracking-wider text-text-muted mb-1">Quota</p>
+              <p className="font-mono text-bio-cyan">{quotaGB} GB</p>
+            </div>
+            <div className="text-right">
+              <p className="text-xs uppercase tracking-wider text-text-muted mb-1">Retention</p>
+              {isEditing ? (
+                 <input 
+                  type="number"
+                  placeholder="hrs"
+                  value={editRetention}
+                  onChange={(e) => setEditRetention(e.target.value === '' ? '' : parseInt(e.target.value))}
+                  className="w-20 bg-abyss-900 border border-trench-border rounded px-2 py-1 text-xs outline-none focus:border-bio-cyan text-right font-mono"
+                />
+              ) : (
+                <p className="font-mono text-esca-glow">
+                  {project.retention_hours ? `${project.retention_hours}h` : 'Permanent'}
+                </p>
+              )}
+            </div>
           </div>
-          <div className="text-right">
-            <p className="text-xs uppercase tracking-wider text-text-muted mb-1">Retention</p>
-            {isEditing ? (
-               <input 
-                type="number"
-                placeholder="hrs"
-                value={editRetention}
-                onChange={(e) => setEditRetention(e.target.value === '' ? '' : parseInt(e.target.value))}
-                className="w-20 bg-abyss-900 border border-trench-border rounded px-2 py-1 text-xs outline-none focus:border-bio-cyan text-right font-mono"
-              />
-            ) : (
-              <p className="font-mono text-esca-glow">
-                {project.retention_hours ? `${project.retention_hours}h` : 'Permanent'}
-              </p>
-            )}
+          
+          <div className="flex justify-between items-end">
+            <div>
+              <p className="text-xs uppercase tracking-wider text-text-muted mb-1">Created</p>
+              <p className="text-sm">{project.created_at ? new Date(project.created_at).toLocaleDateString() : 'Unknown'}</p>
+            </div>
           </div>
-        </div>
-        
-        <div className="flex justify-between items-end">
-          <div>
-            <p className="text-xs uppercase tracking-wider text-text-muted mb-1">Created</p>
-            <p className="text-sm">{project.created_at ? new Date(project.created_at).toLocaleDateString() : 'Unknown'}</p>
-          </div>
-        </div>
 
-        
-        <div className="pt-4 border-t border-trench-border/50 flex gap-4">
-          <Link 
-            to="/pointers" 
-            search={{ project_id: project.id ? [project.id] : undefined }}
-            className="flex items-center gap-1 text-xs text-bio-cyan hover:underline font-medium"
-          >
-            <HardDrive size={14} />
-            View Pointers
-          </Link>
-          <div className="flex items-center gap-1 text-xs text-text-muted ml-auto">
-            <ShieldCheck size={14} className="text-bio-cyan" />
-            Active
+          <div className="pt-4 border-t border-trench-border/50 flex gap-4">
+            <Link 
+              to="/pointers" 
+              search={{ project_id: project.id ? [project.id] : undefined }}
+              className="flex items-center gap-1 text-xs text-bio-cyan hover:underline font-medium"
+            >
+              <HardDrive size={14} />
+              View Pointers
+            </Link>
+            <div className="flex items-center gap-1 text-xs text-text-muted ml-auto">
+              <ShieldCheck size={14} className="text-bio-cyan" />
+              Active
+            </div>
           </div>
         </div>
-      </div>
+      ) : (
+        <div className="animate-in fade-in slide-in-from-top-2 duration-300">
+          <div className="mb-4 flex items-center justify-between">
+            <h4 className="text-xs uppercase tracking-widest text-bio-cyan font-bold">Project Members</h4>
+            <button 
+              onClick={() => setShowMembers(false)}
+              className="text-[10px] text-text-muted hover:text-text-primary uppercase"
+            >
+              Close
+            </button>
+          </div>
+          <Members projectId={project.id || ''} />
+        </div>
+      )}
     </div>
   )
 }

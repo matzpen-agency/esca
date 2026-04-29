@@ -2,15 +2,11 @@ import { createFileRoute } from '@tanstack/react-router'
 import { Key, Plus, Trash2, Copy, Check, AlertCircle } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import { useApiKeys, useProjects, useCreateApiKey, useDeleteApiKey } from '../api/queries'
+import type { ApiKey, Project } from '../api/types'
 
 export const Route = createFileRoute('/keys')({
   component: KeysPage,
 })
-
-import type { components } from '../api/schema'
-
-type ApiKey = components['schemas']['ApiKey']
-type Project = components['schemas']['Project']
 
 function KeysPage() {
   const { data: keys = [], isLoading: isKeysLoading } = useApiKeys()
@@ -45,7 +41,12 @@ function KeysPage() {
     })
   }
 
-  const handleDeleteKey = async (id: string) => {
+  const handleDeleteKey = async (id: string, projectId: string) => {
+    const project = projects.find((p: Project) => p.id === projectId)
+    if (project?.role === 'guest') {
+      alert("Guests do not have permission to revoke API keys.")
+      return
+    }
     if (!confirm('Are you sure you want to revoke this API key? This action cannot be undone.')) return
     deleteKey.mutate(id)
   }
@@ -63,13 +64,13 @@ function KeysPage() {
           <h2 className="text-3xl font-bold tracking-tight">API Keys</h2>
           <p className="text-text-muted">Manage authentication keys for your projects.</p>
         </div>
-        <button 
-          onClick={() => setIsCreating(true)}
-          disabled={projects.length === 0}
-          className="bg-esca-glow text-abyss-900 px-4 py-2 rounded-md font-semibold flex items-center gap-2 hover:opacity-90 transition-all glow-esca disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          <Plus size={18} /> New API Key
-        </button>
+          <button 
+            onClick={() => setIsCreating(true)}
+            disabled={projects.length === 0 || projects.every((p: Project) => p.role === 'guest')}
+            className="bg-esca-glow text-abyss-900 px-4 py-2 rounded-md font-semibold flex items-center gap-2 hover:opacity-90 transition-all glow-esca disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <Plus size={18} /> New API Key
+          </button>
       </div>
 
       {newlyCreatedKey && (
@@ -113,7 +114,7 @@ function KeysPage() {
                   onChange={(e) => setSelectedProjectId(e.target.value)}
                   className="w-full bg-abyss-900 border border-trench-border rounded-md px-4 py-2 outline-none focus:border-esca-glow transition-all h-[42px]"
                 >
-                  {projects.map((p: Project) => (
+                  {projects.filter((p: Project) => p.role !== 'guest').map((p: Project) => (
                     <option key={p.id} value={p.id}>{p.name}</option>
                   ))}
                 </select>
@@ -179,7 +180,8 @@ function KeysPage() {
                     key={key.id} 
                     apiKey={key} 
                     projectName={projects.find((p: Project) => p.id === key.project_id)?.name || 'Unknown'} 
-                    onDelete={() => key.id && handleDeleteKey(key.id)}
+                    role={projects.find((p: Project) => p.id === key.project_id)?.role || 'manager'}
+                    onDelete={() => key.id && handleDeleteKey(key.id, key.project_id)}
                   />
                 ))
               )}
@@ -191,7 +193,7 @@ function KeysPage() {
   )
 }
 
-function KeyRow({ apiKey, projectName, onDelete }: { apiKey: ApiKey; projectName: string; onDelete: () => void }) {
+function KeyRow({ apiKey, projectName, role, onDelete }: { apiKey: ApiKey; projectName: string; role: string; onDelete: () => void }) {
   return (
     <tr className="hover:bg-abyss-700/30 transition-all group">
       <td className="px-6 py-4">
@@ -211,13 +213,15 @@ function KeyRow({ apiKey, projectName, onDelete }: { apiKey: ApiKey; projectName
         {apiKey.last_used ? new Date(apiKey.last_used).toLocaleDateString() : 'Never'}
       </td>
       <td className="px-6 py-4 text-right">
-        <button 
-          onClick={onDelete}
-          className="p-2 text-text-muted hover:text-esca-glow transition-all"
-          title="Revoke Key"
-        >
-          <Trash2 size={16} />
-        </button>
+        {role !== 'guest' && (
+          <button 
+            onClick={onDelete}
+            className="p-2 text-text-muted hover:text-esca-glow transition-all"
+            title="Revoke Key"
+          >
+            <Trash2 size={16} />
+          </button>
+        )}
       </td>
     </tr>
   )

@@ -1,5 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { client, API_URL } from './client'
+import { useAuth } from '../hooks/useAuth'
+import type { Project } from './types'
 
 // --- Projects ---
 
@@ -9,7 +11,7 @@ export function useProjects() {
     queryFn: async () => {
       const { data, error } = await client.GET('/mgmt/projects', {})
       if (error) throw error
-      return data
+      return data as Project[]
     },
   })
 }
@@ -133,6 +135,7 @@ export function useDeleteApiKey() {
 // --- Stats ---
 
 export function useStats() {
+  const { user } = useAuth()
   return useQuery({
     queryKey: ['stats'],
     queryFn: async () => {
@@ -140,10 +143,12 @@ export function useStats() {
       if (error) throw error
       return data
     },
+    enabled: !!user,
   })
 }
 
 export function useHealth() {
+  const { user } = useAuth()
   return useQuery({
     queryKey: ['health'],
     queryFn: async () => {
@@ -152,6 +157,7 @@ export function useHealth() {
       return data
     },
     refetchInterval: 10000, // Refresh every 10 seconds
+    enabled: !!user && user.is_admin,
   })
 }
 // --- Pointers ---
@@ -187,4 +193,36 @@ export function useDeletePointer() {
 
 export function getDownloadUrl(escaId: string) {
   return `${API_URL}/mgmt/pointers/${escaId}/download`
+}
+
+// --- Users ---
+
+export function useUsers() {
+  const { user } = useAuth()
+  return useQuery({
+    queryKey: ['users'],
+    queryFn: async () => {
+      const { data, error } = await client.GET('/users/users', {})
+      if (error) throw error
+      return data
+    },
+    enabled: !!user && user.is_admin,
+  })
+}
+
+export function useUpdateUser() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, is_admin }: { id: string; is_admin: boolean }) => {
+      const { data, error } = await client.PATCH('/users/{user_id}' as any, {
+        params: { path: { user_id: id } },
+        query: { is_admin },
+      })
+      if (error) throw error
+      return data
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['users'] })
+    },
+  })
 }

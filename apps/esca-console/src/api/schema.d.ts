@@ -401,10 +401,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/users/me": {
+        get: operations["get_me_users_me_get"];
+    };
+    "/users/users": {
+        get: operations["list_users_users_users_get"];
+    };
+    "/users/projects/{project_id}/members": {
+        get: operations["list_project_members_users_projects__project_id__members_get"];
+        post: operations["add_project_member_users_projects__project_id__members_post"];
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** UserRead */
+        UserRead: {
+            id: string;
+            email: string;
+            full_name: string | null;
+            is_admin: boolean;
+            provider: string;
+            created_at: string;
+        };
+        /** ProjectMemberRead */
+        ProjectMemberRead: {
+            user_id: string;
+            email: string;
+            full_name: string | null;
+            role: "manager" | "developer" | "guest";
+            added_at: string;
+        };
         /** ApiKey */
         ApiKey: {
             /**
@@ -1403,6 +1430,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CleanupResponse"];
+                };
+            };
+        };
+    };
+    get_me_users_me_get: {
+        responses: {
+            200: {
+                content: {
+                    "application/json": {
+                        id: string;
+                        email: string;
+                        full_name: string | null;
+                        is_admin: boolean;
+                    };
+                };
+            };
+        };
+    };
+    list_users_users_users_get: {
+        responses: {
+            200: {
+                content: {
+                    "application/json": {
+                        id: string;
+                        email: string;
+                        full_name: string | null;
+                        is_admin: boolean;
+                        provider: string;
+                        created_at: string;
+                    }[];
+                };
+            };
+        };
+    };
+    list_project_members_users_projects__project_id__members_get: {
+        parameters: {
+            path: { project_id: string };
+        };
+        responses: {
+            200: {
+                content: {
+                    "application/json": {
+                        user_id: string;
+                        email: string;
+                        full_name: string | null;
+                        role: string;
+                    }[];
+                };
+            };
+        };
+    };
+    add_project_member_users_projects__project_id__members_post: {
+        parameters: {
+            path: { project_id: string };
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    email: string;
+                    role: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                content: {
+                    "application/json": unknown;
                 };
             };
         };

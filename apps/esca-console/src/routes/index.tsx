@@ -1,192 +1,122 @@
-import { createFileRoute, Link } from '@tanstack/react-router'
-import { Server, Database, Save, HardDrive, ArrowUpRight, Clock } from 'lucide-react'
-import { useStats } from '../api/queries'
-import { useFormatBytes } from '../hooks/useFormatBytes'
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import { ArrowRight, Shield, Zap, Layers } from 'lucide-react'
+import { DeepOceanBackground } from '../components/DeepOceanBackground'
+import { EscaCursor } from '../components/EscaCursor'
+import { useEffect } from 'react'
+import { useAuth } from '../hooks/useAuth'
 
 export const Route = createFileRoute('/')({
-  component: Dashboard,
+  component: LandingPage,
 })
 
-function Dashboard() {
-  const { data: stats, isLoading } = useStats()
+function LandingPage() {
+  const { user, isLoading } = useAuth()
+  const navigate = useNavigate()
+
+  useEffect(() => {
+    if (!isLoading && user) {
+      navigate({ to: '/dashboard' })
+    }
+  }, [user, isLoading, navigate])
 
   if (isLoading) {
-    return (
-      <div className="flex justify-center py-20">
-        <div className="w-8 h-8 border-2 border-bio-cyan border-t-transparent rounded-full animate-spin"></div>
-      </div>
-    )
+    return null // or a loader
   }
 
-  const tierDistribution = stats?.tier_distribution || { redis: 0, mongo: 0, s3: 0 }
-  const totalStorage = stats?.total_storage_bytes || 0
-
-  const getPercentage = (value: number) => {
-    if (totalStorage === 0) return 0
-    return Math.round((value / totalStorage) * 100)
-  }
-
-  const { formatBytes } = useFormatBytes()
-
   return (
-    <div className="space-y-8 animate-in fade-in duration-500">
-      <div className="flex flex-col gap-1">
-        <h2 className="text-3xl font-bold tracking-tight">System Global</h2>
-        <p className="text-text-muted">Real-time overview of tiered context and compute status.</p>
-      </div>
+    <div className="min-h-screen bg-abyss-900 text-text-primary relative overflow-hidden">
+      <DeepOceanBackground />
+      <EscaCursor />
 
-      {/* Metric Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <MetricCard
-          title="Total Projects"
-          value={stats?.total_projects.toString() || '0'}
-          change="Real-time"
-          icon={<Database className="text-bio-cyan" size={20} />}
-        />
-        <MetricCard
-          title="Active API Keys"
-          value={stats?.total_keys.toString() || '0'}
-          change="Real-time"
-          icon={<HardDrive className="text-esca-glow" size={20} />}
-        />
-        <MetricCard
-          title="Total Storage"
-          value={formatBytes(totalStorage)}
-          change="Aggregate"
-          icon={<Save className="text-bio-cyan" size={20} />}
-        />
-        <MetricCard
-          title="Compute Status"
-          value="Healthy"
-          change="Stable"
-          icon={<ActivityIcon className="text-esca-glow" size={20} />}
-        />
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Tier Distribution */}
-        <div className="lg:col-span-2 bg-abyss-800 border border-trench-border rounded-md p-6">
-          <div className="flex items-center justify-between mb-6">
-            <h3 className="text-lg font-semibold">Tiered Storage Distribution</h3>
-            <Link
-              to="/pointers"
-              search={{ project_id: undefined }}
-              className="text-bio-cyan text-sm hover:underline flex items-center gap-1 font-medium transition-all hover:gap-2">
-              View all pointers <ArrowUpRight size={14} />
-            </Link>
+      {/* Navbar / Logo */}
+      <nav className="relative z-20 max-w-7xl mx-auto px-4 py-8 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <div className="w-14 h-14 bg-abyss-800 rounded-lg border border-trench-border overflow-hidden shadow-2xl glow-bio">
+            <img src="/logo.png" alt="Esca Logo" className="w-full h-full object-cover" />
           </div>
+          <span className="text-2xl font-black tracking-tighter text-white">ESCA</span>
+        </div>
+        <Link to="/login" className="text-sm font-bold text-text-muted hover:text-bio-cyan transition-colors">
+          Sign In
+        </Link>
+      </nav>
 
-          <div className="space-y-6">
-            <TierProgressBar
-              label="Tier 1: Redis (High Speed)"
-              percentage={getPercentage(tierDistribution.redis)}
-              colorClassName="bg-esca-glow"
-              glowClassName="glow-esca"
-            />
-            <TierProgressBar
-              label="Tier 2: MongoDB (Reef)"
-              percentage={getPercentage(tierDistribution.mongo)}
-              colorClassName="bg-bio-cyan"
-              glowClassName="glow-bio"
-            />
-            <TierProgressBar
-              label="Tier 3: MinIO / S3 (Abyss)"
-              percentage={getPercentage(tierDistribution.s3)}
-              colorClassName="bg-trench-border"
-            />
-          </div>
-
-          <div className="mt-8 grid grid-cols-3 gap-4 pt-6 border-t border-trench-border">
-            <div className="text-center">
-              <p className="text-text-muted text-xs uppercase tracking-wider mb-1">In-Memory</p>
-              <p className="font-mono text-lg text-esca-glow">{formatBytes(tierDistribution.redis)}</p>
-            </div>
-            <div className="text-center">
-              <p className="text-text-muted text-xs uppercase tracking-wider mb-1">Document</p>
-              <p className="font-mono text-lg text-bio-cyan">{formatBytes(tierDistribution.mongo)}</p>
-            </div>
-            <div className="text-center">
-              <p className="text-text-muted text-xs uppercase tracking-wider mb-1">Object</p>
-              <p className="font-mono text-lg text-text-primary">{formatBytes(tierDistribution.s3)}</p>
-            </div>
+      {/* Hero Section */}
+      <div className="relative z-10 max-w-7xl mx-auto px-4 pt-10 pb-20 sm:px-6 lg:px-8 flex flex-col items-center text-center">
+        <div className="mb-12 animate-in fade-in zoom-in duration-1000">
+          <div className="w-48 h-48 bg-abyss-800 rounded-3xl border border-bio-cyan/20 overflow-hidden shadow-[0_0_70px_rgba(5,255,255,0.2)] glow-bio relative">
+            <div className="absolute inset-0 bg-bio-cyan opacity-10 blur-2xl rounded-full"></div>
+            <img src="/logo.png" alt="Esca Logo Large" className="w-full h-full object-cover relative z-10" />
           </div>
         </div>
 
-        {/* Recent Activity */}
-        <div className="bg-abyss-800 border border-trench-border rounded-md p-6">
-          <h3 className="text-lg font-semibold mb-6">Recent Activity</h3>
-          <div className="space-y-4">
-            <ActivityItem title="System connected to DB" time="Just now" type="success" />
-            <ActivityItem title="Stats synchronized" time="Now" type="info" />
-            <ActivityItem title="Monitoring active" time="Real-time" type="success" />
-          </div>
+        <div className="inline-flex items-center gap-2 px-4 py-2 bg-bio-cyan/10 border border-bio-cyan/20 rounded-full text-bio-cyan text-sm font-medium mb-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
+          <Zap size={16} className="animate-pulse" />
+          <span>Deep Tiered Context is here</span>
+        </div>
+
+        <h1 className="text-6xl md:text-8xl font-black tracking-tighter mb-8 animate-in fade-in slide-in-from-bottom-8 duration-1000">
+          CONTEXT <span className="bg-gradient-to-r from-esca-glow to-bio-cyan bg-clip-text text-transparent">BEYOND</span> LIMITS
+        </h1>
+
+        <p className="max-w-2xl text-xl text-text-muted mb-12 animate-in fade-in slide-in-from-bottom-12 duration-1000 delay-200">
+          Esca provides high-performance, tiered storage for AI contexts.
+          Empower your agents with long-term memory and real-world tool capabilities.
+        </p>
+
+        <div className="flex flex-col sm:flex-row gap-4 animate-in fade-in slide-in-from-bottom-16 duration-1000 delay-300">
+          <Link
+            to="/login"
+            className="flex items-center justify-center gap-2 bg-bio-cyan text-abyss-900 px-10 py-4 rounded-full font-extrabold text-lg hover:scale-105 transition-all shadow-2xl glow-bio group"
+          >
+            Launch Console
+            <ArrowRight size={20} className="group-hover:translate-x-1 transition-transform" />
+          </Link>
+          <button className="flex items-center justify-center gap-2 bg-abyss-800 border border-trench-border text-text-primary px-10 py-4 rounded-full font-bold text-lg hover:bg-abyss-700 transition-all">
+            View Documentation
+          </button>
         </div>
       </div>
-    </div>
-  )
-}
 
-function MetricCard({ title, value, change, icon }: { title: string; value: string; change: string; icon: React.ReactNode }) {
-  return (
-    <div className="bg-abyss-800 border border-trench-border rounded-md p-6 hover:bg-abyss-700 transition-all cursor-default group">
-      <div className="flex items-center justify-between mb-4">
-        <div className="w-10 h-10 bg-abyss-900 rounded-md border border-trench-border flex items-center justify-center group-hover:border-bio-cyan/30 transition-all">
-          {icon}
+      {/* Features Grid */}
+      <div className="relative z-10 max-w-7xl mx-auto px-4 py-24 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+          <FeatureCard
+            icon={<Layers className="text-bio-cyan" size={32} />}
+            title="Tiered Storage"
+            description="Adaptive data placement across high-speed Redis, scalable MongoDB, and archival S3 tiers."
+          />
+          <FeatureCard
+            icon={<Zap className="text-esca-glow" size={32} />}
+            title="Developer SDK"
+            description="Full-featured SDKs for Python and TypeScript to integrate deep context into any application."
+          />
+          <FeatureCard
+            icon={<Shield className="text-bio-cyan" size={32} />}
+            title="MCP for AI Tools"
+            description="Model Context Protocol support to equip your AI agents with persistent memory and tool access."
+          />
         </div>
-        <span className="text-xs font-medium text-text-muted bg-abyss-900 px-2 py-1 rounded border border-trench-border">{change}</span>
       </div>
-      <div>
-        <p className="text-sm font-medium text-text-muted mb-1">{title}</p>
-        <p className="text-2xl font-bold tracking-tight">{value}</p>
-      </div>
+
+      {/* Footer */}
+      <footer className="relative z-10 border-t border-trench-border bg-abyss-900/50 backdrop-blur-md py-12">
+        <div className="max-w-7xl mx-auto px-4 text-center text-text-muted text-sm">
+          <p>© 2026 Esca Systems. Deep tiered context for the AI era.</p>
+        </div>
+      </footer>
     </div>
   )
 }
 
-function TierProgressBar({ label, percentage, colorClassName, glowClassName }: { label: string; percentage: number; colorClassName: string; glowClassName?: string }) {
+function FeatureCard({ icon, title, description }: { icon: React.ReactNode; title: string; description: string }) {
   return (
-    <div className="space-y-2">
-      <div className="flex justify-between text-sm">
-        <span className="text-text-primary font-medium">{label}</span>
-        <span className="text-text-muted font-mono">{percentage}%</span>
+    <div className="p-8 bg-abyss-800/40 backdrop-blur-xl border border-trench-border rounded-2xl hover:border-bio-cyan/30 transition-all group">
+      <div className="mb-6 p-4 bg-abyss-900 w-fit rounded-xl border border-trench-border group-hover:scale-110 transition-transform">
+        {icon}
       </div>
-      <div className="h-2 bg-abyss-900 rounded-full overflow-hidden border border-trench-border/50">
-        <div
-          className={`h-full ${colorClassName} ${glowClassName || ''} rounded-full transition-all duration-1000`}
-          style={{ width: `${percentage}%` }}
-        />
-      </div>
+      <h3 className="text-xl font-bold mb-4">{title}</h3>
+      <p className="text-text-muted leading-relaxed">{description}</p>
     </div>
   )
-}
-
-function ActivityItem({ title, time, type }: { title: string; time: string; type: 'success' | 'warning' | 'info' }) {
-  const dotColor = {
-    success: 'bg-bio-cyan',
-    warning: 'bg-esca-glow',
-    info: 'bg-text-muted'
-  }[type]
-
-  const glowClass = {
-    success: 'glow-bio',
-    warning: 'glow-esca',
-    info: ''
-  }[type]
-
-  return (
-    <div className="flex items-center justify-between py-2 border-b border-trench-border/30 last:border-0 hover:bg-abyss-700/50 px-2 -mx-2 rounded transition-all">
-      <div className="flex items-center gap-3">
-        <div className={`w-2 h-2 rounded-full ${dotColor} ${glowClass}`}></div>
-        <span className="text-sm text-text-primary">{title}</span>
-      </div>
-      <div className="flex items-center gap-1 text-text-muted text-xs">
-        <Clock size={12} />
-        {time}
-      </div>
-    </div>
-  )
-}
-
-function ActivityIcon({ className, size }: { className?: string; size?: number }) {
-  return <Server className={className} size={size} />
 }

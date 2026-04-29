@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+import sqlalchemy as sa
 from broker_app.config import settings
 from esca_core.storage.redis_client import RedisClient
 from esca_core.storage.mongo_client import MongoClient
@@ -8,6 +9,18 @@ from esca_core.storage.s3_client import S3Client
 import asyncio
 from broker_app.api.mgmt import run_data_purge
 from broker_app.api.deps import engine
+
+from broker_app.api.routes import router
+from broker_app.api.mgmt import router as mgmt_router
+from broker_app.api.users import router as users_router
+from broker_app.api.oidc import oauth
+from broker_app.api.auth import create_access_token
+from esca_core.models import User, Project, ProjectMember, ProjectRole
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import select
+from starlette.requests import Request
+from starlette.middleware.sessions import SessionMiddleware
+from fastapi.responses import RedirectResponse
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -25,7 +38,7 @@ async def lifespan(app: FastAPI):
         while True:
             try:
                 from sqlalchemy.ext.asyncio import AsyncSession
-                async with AsyncSession(engine) as session:
+                async with AsyncSession(engine, expire_on_commit=False) as session:
                     count = await run_data_purge(
                         session, 
                         app.state.redis, 
@@ -63,10 +76,79 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-from broker_app.api.routes import router
-from broker_app.api.mgmt import router as mgmt_router
+
+app.add_middleware(SessionMiddleware, secret_key=settings.JWT_SECRET)
+
 app.include_router(router, prefix="/esca")
 app.include_router(mgmt_router, prefix="/mgmt")
+app.include_router(users_router, prefix="/users")
+
+@app.get("/login/{provider}")
+async def login(provider: str, request: Request):
+    client = oauth.create_client(provider)
+    if not client:
+        raise HTTPException(status_code=400, detail=f"OAuth provider '{provider}' is not enabled or configured.")
+    
+    # Use FRONTEND_URL to ensure the redirect URI matches what's registered in the provider
+    # and handles the /api proxy prefix correctly.
+    redirect_uri = f"{settings.FRONTEND_URL}/api/auth/callback/{provider}"
+    return await client.authorize_redirect(request, redirect_uri)
+
+@app.get("/auth/callback/{provider}")
+async def auth_callback(provider: str, request: Request):
+    client = oauth.create_client(provider)
+    if not client:
+        raise HTTPException(status_code=400, detail=f"OAuth provider '{provider}' is not enabled or configured.")
+    
+    # authorize_access_token will automatically use the redirect_uri stored in the session
+    token = await client.authorize_access_token(request)
+    user_info = token.get('userinfo')
+    
+    if not user_info:
+        raise HTTPException(status_code=400, detail="Failed to get user info")
+    
+    email = user_info.get('email')
+    sso_id = user_info.get('sub')
+    full_name = user_info.get('name')
+    
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        # Find or create user
+        stmt = select(User).where(User.sso_id == sso_id, User.provider == provider)
+        result = await session.execute(stmt)
+        user = result.scalar_one_or_none()
+        
+        if not user:
+            # Check if this is the first user, if so make them admin
+            stmt_count = select(sa.func.count()).select_from(User)
+            count_result = await session.execute(stmt_count)
+            count = count_result.scalar()
+            
+            user = User(
+                email=email,
+                sso_id=sso_id,
+                provider=provider,
+                full_name=full_name,
+                is_admin=(count == 0)
+            )
+            session.add(user)
+            await session.flush()
+            
+            # Create a default project for the new user
+            project = Project(name=f"{email}'s Default Project")
+            session.add(project)
+            await session.flush()
+            
+            # Add user as manager of their project
+            pm = ProjectMember(project_id=project.id, user_id=user.id, role=ProjectRole.MANAGER)
+            session.add(pm)
+            await session.commit()
+        
+        # Create JWT token
+        access_token = create_access_token(data={"sub": str(user.id)})
+        
+        
+        response = RedirectResponse(url=f"{settings.FRONTEND_URL}/login/callback?token={access_token}")
+        return response
 
 if __name__ == "__main__":
     import uvicorn

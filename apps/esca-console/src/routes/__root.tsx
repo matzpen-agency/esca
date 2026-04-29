@@ -1,16 +1,50 @@
-import { createRootRoute, Link, Outlet } from '@tanstack/react-router'
+import { createRootRouteWithContext, Link, Outlet, useLocation, redirect } from '@tanstack/react-router'
 import { TanStackRouterDevtools } from '@tanstack/router-devtools'
-import { LayoutDashboard, Database, Key, Activity, ChevronRight, HardDrive } from 'lucide-react'
+import { LayoutDashboard, Database, Key, Activity, ChevronRight, HardDrive, LogOut, User as UserIcon } from 'lucide-react'
 import { EscaCursor } from '../components/EscaCursor'
 import { DeepOceanBackground } from '../components/DeepOceanBackground'
+import { useAuth } from '../hooks/useAuth'
 
-export const Route = createRootRoute({
+interface MyRouterContext {
+  auth: ReturnType<typeof useAuth>
+}
+
+export const Route = createRootRouteWithContext<MyRouterContext>()({
+  beforeLoad: ({ location }) => {
+    const isPublicRoute = ['/', '/login', '/login/callback'].includes(location.pathname)
+    const token = localStorage.getItem('esca_token')
+    if (!token && !isPublicRoute) {
+      throw redirect({ to: '/login' })
+    }
+  },
   component: RootComponent,
   errorComponent: ErrorPage,
   notFoundComponent: NotFoundPage,
 })
 
 function RootComponent() {
+  const { user, logout, isLoading } = useAuth()
+  const location = useLocation()
+
+  const isPublicRoute = ['/', '/login', '/login/callback'].includes(location.pathname)
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-abyss-900 flex items-center justify-center">
+        <div className="w-12 h-12 border-4 border-bio-cyan border-t-transparent rounded-full animate-spin"></div>
+      </div>
+    )
+  }
+
+  if (isPublicRoute) {
+    return (
+      <>
+        <Outlet />
+        <TanStackRouterDevtools />
+      </>
+    )
+  }
+
   return (
     <div className="flex min-h-screen bg-transparent text-text-primary relative overflow-hidden">
       <DeepOceanBackground />
@@ -28,12 +62,22 @@ function RootComponent() {
         </div>
 
         <nav className="flex-1 px-4 space-y-2 py-4">
-          <NavItem to="/" icon={<LayoutDashboard size={18} />} label="Dashboard" />
+          <NavItem to="/dashboard" icon={<LayoutDashboard size={18} />} label="Dashboard" />
           <NavItem to="/projects" icon={<Database size={18} />} label="Projects" />
           <NavItem to="/keys" icon={<Key size={18} />} label="API Keys" />
           <NavItem to="/pointers" icon={<HardDrive size={18} />} label="Data Pointers" />
-          <NavItem to="/admin" icon={<Activity size={18} />} label="Administration" />
+          {user?.is_admin && <NavItem to="/admin" icon={<Activity size={18} />} label="Administration" />}
         </nav>
+
+        <div className="p-4 border-t border-trench-border">
+          <button 
+            onClick={() => logout()}
+            className="w-full flex items-center gap-3 px-3 py-2 rounded-md hover:bg-red-500/10 text-text-muted hover:text-red-400 transition-all text-sm font-medium"
+          >
+            <LogOut size={18} />
+            Sign Out
+          </button>
+        </div>
       </aside>
 
       {/* Main Content */}
@@ -46,12 +90,12 @@ function RootComponent() {
           </div>
           
           <div className="flex items-center gap-4">
-            <div className="flex items-center gap-2 px-3 py-1 bg-abyss-800/50 border border-trench-border rounded-full text-xs">
-              <span className="w-2 h-2 bg-bio-cyan rounded-full glow-bio animate-pulse"></span>
-              <span>Local Dev</span>
+            <div className="flex flex-col items-end mr-2">
+              <span className="text-xs font-bold text-text-primary">{user?.full_name || user?.email}</span>
+              <span className="text-[10px] text-text-muted uppercase tracking-widest">{user?.is_admin ? 'Administrator' : 'User'}</span>
             </div>
-            <div className="w-8 h-8 bg-abyss-700 rounded-full border border-trench-border overflow-hidden">
-               <img src="/logo.png" alt="Avatar" className="w-full h-full object-cover opacity-80" />
+            <div className="w-10 h-10 bg-abyss-800 rounded-full border border-trench-border flex items-center justify-center overflow-hidden">
+               {user?.is_admin ? <UserIcon size={20} className="text-esca-glow" /> : <UserIcon size={20} className="text-bio-cyan" />}
             </div>
           </div>
         </header>

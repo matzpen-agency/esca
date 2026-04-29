@@ -18,9 +18,7 @@ export const Route = createFileRoute('/pointers')({
   component: PointersPage,
 })
 
-import type { components } from '../api/schema'
-
-type Project = components['schemas']['Project']
+import type { Project } from '../api/types'
 
 function PointersPage() {
   const search = useSearch({ from: '/pointers' })
@@ -42,7 +40,12 @@ function PointersPage() {
 
   const { formatBytes } = useFormatBytes()
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = async (id: string, projectId: string) => {
+    const project = projects.find((p: Project) => p.id === projectId)
+    if (project?.role === 'guest') {
+      alert("Guests do not have permission to delete pointers.")
+      return
+    }
     if (!confirm('Are you sure you want to delete this pointer? This will also remove the physical data from storage.')) return
     deletePointer.mutate(id)
   }
@@ -144,14 +147,16 @@ function PointersPage() {
                         >
                           <Download size={16} />
                         </a>
-                        <button 
-                          onClick={() => pointer.esca_id && handleDelete(pointer.esca_id)}
-                          className="p-2 text-text-muted hover:text-esca-glow hover:bg-abyss-700 rounded-md transition-all"
-                          title="Delete Pointer"
-                          disabled={!pointer.esca_id}
-                        >
-                          <Trash2 size={16} />
-                        </button>
+                        {projects.length > 0 && projects.find((p: Project) => p.id === pointer.project_id)?.role !== 'guest' && (
+                          <button 
+                            onClick={() => pointer.esca_id && handleDelete(pointer.esca_id, pointer.project_id)}
+                            className="p-2 text-text-muted hover:text-esca-glow hover:bg-abyss-700 rounded-md transition-all"
+                            title="Delete Pointer"
+                            disabled={!pointer.esca_id}
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

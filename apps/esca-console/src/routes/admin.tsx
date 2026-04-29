@@ -1,17 +1,25 @@
 import { useState, useMemo } from 'react'
-import { createFileRoute } from '@tanstack/react-router'
-import { Activity, Database, Zap, Key, HardDrive, BarChart3, TrendingUp, Search, Edit2, Save, X, Settings, Loader2 } from 'lucide-react'
-import { useStats, useHealth, useProjects, useUpdateProject } from '../api/queries'
+import { createFileRoute, redirect } from '@tanstack/react-router'
+import { Activity, Database, Zap, Key, HardDrive, BarChart3, TrendingUp, Search, Edit2, Save, X, Settings, Loader2, Users } from 'lucide-react'
+import { useStats, useHealth, useProjects, useUpdateProject, useUsers, useUpdateUser } from '../api/queries'
 import { useFormatBytes } from '../hooks/useFormatBytes'
+import type { Project, User } from '../api/types'
 
 export const Route = createFileRoute('/admin')({
+  beforeLoad: ({ context }) => {
+    // Wait for auth to finish loading before making a decision
+    if (context.auth.isLoading) return
+    
+    if (!context.auth.user?.is_admin) {
+      throw redirect({ to: '/dashboard'})
+    }
+  },
   component: AdminPage,
 })
 
-import type { components } from '../api/schema'
-type Project = components['schemas']['Project']
 
 function AdminPage() {
+  const { formatBytes } = useFormatBytes()
   const { data: stats, isLoading: statsLoading } = useStats()
   const { data: health, isLoading: healthLoading } = useHealth()
 
@@ -23,7 +31,6 @@ function AdminPage() {
     )
   }
 
-  const { formatBytes } = useFormatBytes()
 
   return (
     <div className="space-y-8 animate-in fade-in duration-500">
@@ -62,8 +69,8 @@ function AdminPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         {/* Storage Usage by Project */}
-        <div className="lg:col-span-2 space-y-6">
-          <div className="bg-abyss-800 border border-trench-border rounded-md p-6">
+        <div className="lg:col-span-2 flex flex-col">
+          <div className="bg-abyss-800 border border-trench-border rounded-md p-6 flex-1">
             <div className="flex items-center justify-between mb-6">
               <h3 className="text-xl font-bold flex items-center gap-2">
                 <BarChart3 size={20} className="text-bio-cyan" />
@@ -132,6 +139,103 @@ function AdminPage() {
       
       {/* Project Management */}
       <ProjectManagement />
+
+      {/* User Management */}
+      <UserList />
+    </div>
+  )
+}
+
+function UserList() {
+  const { data: users, isLoading } = useUsers()
+  const updateUser = useUpdateUser()
+  const [search, setSearch] = useState('')
+
+  const handleToggleAdmin = async (user: User) => {
+    try {
+      await updateUser.mutateAsync({
+        id: user.id,
+        is_admin: !user.is_admin
+      })
+    } catch (err) {
+      console.error('Failed to update user admin status:', err)
+      alert('Failed to update user status.')
+    }
+  }
+
+  const filteredUsers = useMemo(() => {
+    if (!users) return []
+    return users.filter((u) => 
+      u.email.toLowerCase().includes(search.toLowerCase()) || 
+      (u.full_name && u.full_name.toLowerCase().includes(search.toLowerCase()))
+    )
+  }, [users, search])
+
+  if (isLoading) return <div className="flex justify-center p-12"><Loader2 className="animate-spin text-bio-cyan" /></div>
+
+  return (
+    <div className="bg-abyss-800 border border-trench-border rounded-md p-6 space-y-6">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <h3 className="text-xl font-bold flex items-center gap-2">
+          <Users size={20} className="text-bio-cyan" />
+          Global User Directory
+        </h3>
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" size={16} />
+          <input 
+            type="text" 
+            placeholder="Search users..." 
+            className="bg-abyss-900 border border-trench-border rounded-md py-2 pl-10 pr-4 text-sm focus:outline-none focus:border-bio-cyan w-full md:w-64"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-left">
+          <thead>
+            <tr className="text-text-muted text-xs uppercase tracking-wider border-b border-trench-border">
+              <th className="pb-3 font-medium">User</th>
+              <th className="pb-3 font-medium">Provider</th>
+              <th className="pb-3 font-medium">Admin</th>
+              <th className="pb-3 font-medium">Joined</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-trench-border/50">
+            {filteredUsers.map((user: User) => (
+              <tr key={user.id} className="group hover:bg-abyss-900/30 transition-colors">
+                <td className="py-4">
+                  <div className="font-medium text-white">{user.full_name || 'No Name'}</div>
+                  <div className="text-xs text-text-muted">{user.email}</div>
+                </td>
+                <td className="py-4">
+                  <span className="text-xs px-2 py-1 bg-abyss-900 border border-trench-border rounded uppercase tracking-tighter">
+                    {user.provider}
+                  </span>
+                </td>
+                <td className="py-4">
+                  <button 
+                    onClick={() => handleToggleAdmin(user)}
+                    disabled={updateUser.isPending}
+                    className={`text-xs font-bold px-3 py-1.5 rounded-full transition-all flex items-center gap-2 ${
+                      user.is_admin 
+                        ? 'text-bio-cyan bg-bio-cyan/10 border border-bio-cyan/30 glow-bio hover:bg-bio-cyan/20' 
+                        : 'text-text-muted bg-abyss-900 border border-trench-border hover:border-bio-cyan/50 hover:text-white'
+                    }`}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full ${user.is_admin ? 'bg-bio-cyan glow-bio' : 'bg-text-muted'}`}></span>
+                    {user.is_admin ? 'ADMIN' : 'USER'}
+                  </button>
+                </td>
+                <td className="py-4 text-sm text-text-muted">
+                  {new Date(user.created_at).toLocaleDateString()}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   )
 }

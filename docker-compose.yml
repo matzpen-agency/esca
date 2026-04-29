@@ -60,6 +60,18 @@ services:
       S3_ENDPOINT_URL: ${S3_ENDPOINT_URL}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      FRONTEND_URL: ${FRONTEND_URL}
+      JWT_SECRET: ${JWT_SECRET:-supersecret}
+      ENABLE_GOOGLE: ${ENABLE_GOOGLE}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+      ENABLE_KEYCLOAK: ${ENABLE_KEYCLOAK}
+      KEYCLOAK_URL: ${KEYCLOAK_URL}
+      KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID}
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET}
+    command: >
+      sh -c "uv run alembic -c ../../alembic.ini upgrade head && 
+             uv run uvicorn broker_app.main:app --host 0.0.0.0 --port 7000"
     depends_on:
       - postgres
       - redis
