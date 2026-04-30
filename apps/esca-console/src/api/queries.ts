@@ -162,12 +162,12 @@ export function useHealth() {
 }
 // --- Pointers ---
 
-export function usePointers(projectIds?: string[]) {
+export function usePointers(projectIds?: string[], limit?: number) {
   return useQuery({
-    queryKey: ['pointers', projectIds],
+    queryKey: ['pointers', projectIds, limit],
     queryFn: async () => {
       const { data, error } = await client.GET('/mgmt/pointers', {
-        params: { query: { project_id: projectIds } },
+        params: { query: { project_id: projectIds, limit } },
       })
       if (error) throw error
       return data

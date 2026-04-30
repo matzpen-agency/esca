@@ -5,6 +5,7 @@ import { ProjectMultiSelect } from '../components/ProjectMultiSelect'
 import { useMemo } from 'react'
 import { useFormatBytes } from '../hooks/useFormatBytes'
 import { z } from 'zod'
+import { formatTimeAgo } from '../utils/date'
 
 const pointersSearchSchema = z.object({
   project_id: z.union([z.string(), z.array(z.string())]).optional().transform((val) => {
@@ -134,7 +135,7 @@ function PointersPage() {
                     <td className="px-6 py-4 text-sm text-text-muted">
                       <div className="flex items-center gap-1.5">
                         <Clock size={14} />
-                        {pointer.created_at ? new Date(pointer.created_at).toLocaleDateString() : 'Unknown'}
+                        {pointer.created_at ? formatTimeAgo(pointer.created_at) : 'Unknown'}
                       </div>
                     </td>
                     <td className="px-6 py-4 text-right">

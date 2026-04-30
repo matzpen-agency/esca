@@ -366,6 +366,7 @@ async def get_health(
 @router.get("/pointers", response_model=list[EscaPointer])
 async def list_pointers(
     project_id: list[uuid.UUID] = Query(None), 
+    limit: int | None = Query(None),
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_user)
 ):
@@ -382,6 +383,9 @@ async def list_pointers(
         stmt = select(EscaPointer).where(EscaPointer.project_id.in_(project_id))
     
     stmt = stmt.order_by(EscaPointer.created_at.desc())
+    if limit:
+        stmt = stmt.limit(limit)
+        
     result = await db.execute(stmt)
     return result.scalars().all()
 

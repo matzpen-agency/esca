@@ -7,6 +7,7 @@ import { useSearch, useNavigate } from '@tanstack/react-router'
 import { z } from 'zod'
 import { useMemo } from 'react'
 import type { ApiKey, Project } from '../api/types'
+import { formatTimeAgo } from '../utils/date'
 
 const keysSearchSchema = z.object({
   project_id: z.union([z.string(), z.array(z.string())]).optional().transform((val) => {
@@ -236,7 +237,7 @@ function KeyRow({ apiKey, projectName, role, onDelete }: { apiKey: ApiKey; proje
       </td>
       <td className="px-6 py-4 text-sm text-text-muted">
         <span className="font-medium">
-            {apiKey.created_at ? new Date(apiKey.created_at).toLocaleDateString() : 'Unknown'}
+            {apiKey.created_at ? formatTimeAgo(apiKey.created_at) : 'Unknown'}
         </span>
       </td>
       <td className="px-6 py-4 text-right">

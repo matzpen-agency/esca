@@ -1,7 +1,9 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { Server, Database, Save, HardDrive, ArrowUpRight, Clock } from 'lucide-react'
-import { useStats } from '../api/queries'
+import { useStats, usePointers } from '../api/queries'
 import { useFormatBytes } from '../hooks/useFormatBytes'
+import { useMemo } from 'react'
+import { formatTimeAgo } from '../utils/date'
 
 export const Route = createFileRoute('/dashboard')({
   component: Dashboard,
@@ -9,7 +11,18 @@ export const Route = createFileRoute('/dashboard')({
 
 function Dashboard() {
   const { formatBytes } = useFormatBytes()
-  const { data: stats, isLoading } = useStats()
+  const { data: stats, isLoading: statsLoading } = useStats()
+  const { data: pointers, isLoading: pointersLoading } = usePointers(undefined, 10)
+
+  const projectMap = useMemo(() => {
+    const map: Record<string, string> = {}
+    stats?.projects_by_usage.forEach(p => {
+      map[p.id] = p.name
+    })
+    return map
+  }, [stats])
+
+  const isLoading = statsLoading || pointersLoading
 
   if (isLoading) {
     return (
@@ -68,12 +81,6 @@ function Dashboard() {
         <div className="lg:col-span-2 bg-abyss-800 border border-trench-border rounded-md p-6">
           <div className="flex items-center justify-between mb-6">
             <h3 className="text-lg font-semibold">Tiered Storage Distribution</h3>
-            <Link
-              to="/pointers"
-              search={{ project_id: undefined }}
-              className="text-bio-cyan text-sm hover:underline flex items-center gap-1 font-medium transition-all hover:gap-2">
-              View all pointers <ArrowUpRight size={14} />
-            </Link>
           </div>
 
           <div className="space-y-6">
@@ -113,30 +120,36 @@ function Dashboard() {
         </div>
 
         {/* Recent Activity */}
-        <div className="bg-abyss-800 border border-trench-border rounded-md p-6">
-          <h3 className="text-lg font-semibold mb-6">Recent Activity</h3>
-          <div className="space-y-4">
-            {stats && (
-              <>
-                <ActivityItem 
-                  title={`Monitoring ${stats.total_projects} projects`} 
-                  time="Real-time" 
-                  type="info" 
+        <div className="bg-abyss-800 border border-trench-border rounded-md p-6 flex flex-col h-full">
+          <div className="flex items-center justify-between mb-6">
+            <h3 className="text-lg font-semibold">Recent Activity</h3>
+            <Link
+              to="/pointers"
+              search={{ project_id: undefined }}
+              className="text-bio-cyan text-xs hover:underline flex items-center gap-1 font-medium transition-all hover:gap-2">
+              View all <ArrowUpRight size={12} />
+            </Link>
+          </div>
+          
+          <div className="space-y-3 flex-1 overflow-y-auto pr-1 custom-scrollbar">
+            {pointers && pointers.length > 0 ? (
+              pointers.map((pointer) => (
+                <PointerActivityCard 
+                  key={pointer.esca_id}
+                  pointer={pointer}
+                  projectName={projectMap[pointer.project_id] || 'Unknown Project'}
+                  formatBytes={formatBytes}
                 />
-                <ActivityItem 
-                  title={`${formatBytes(stats.total_storage_bytes)} synchronized`} 
-                  time="Just now" 
-                  type="success" 
-                />
-                <ActivityItem 
-                  title={`${stats.total_keys} API keys active`} 
-                  time="Active" 
-                  type="success" 
-                />
-              </>
-            )}
-            {!stats && (
-              <p className="text-sm text-text-muted italic">Initializing monitoring...</p>
+              ))
+            ) : !isLoading ? (
+              <div className="h-full flex flex-col items-center justify-center text-center py-10 opacity-50">
+                <Clock size={32} className="mb-2 text-text-muted" />
+                <p className="text-sm">No activity recorded yet.</p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {[1, 2, 3].map(i => <div key={i} className="h-20 bg-abyss-900 animate-pulse rounded-md border border-trench-border/50" />)}
+              </div>
             )}
           </div>
         </div>
@@ -179,28 +192,46 @@ function TierProgressBar({ label, percentage, colorClassName, glowClassName }: {
   )
 }
 
-function ActivityItem({ title, time, type }: { title: string; time: string; type: 'success' | 'warning' | 'info' }) {
-  const dotColor = {
-    success: 'bg-bio-cyan',
-    warning: 'bg-esca-glow',
-    info: 'bg-text-muted'
-  }[type]
+function PointerActivityCard({ pointer, projectName, formatBytes }: { pointer: any, projectName: string, formatBytes: (b: number) => string }) {
+  const tierColors = (({
+    redis: 'text-esca-glow border-esca-glow/20 bg-esca-glow/5',
+    mongo: 'text-bio-cyan border-bio-cyan/20 bg-bio-cyan/5',
+    s3: 'text-text-primary border-trench-border bg-abyss-900'
+  } as Record<string, string>)[pointer.tier]) || 'text-text-muted border-trench-border bg-abyss-900'
 
-  const glowClass = {
-    success: 'glow-bio',
-    warning: 'glow-esca',
-    info: ''
-  }[type]
+  const tierLabels = (({
+    redis: 'T1: Redis',
+    mongo: 'T2: Mongo',
+    s3: 'T3: Abyss'
+  } as Record<string, string>)[pointer.tier]) || pointer.tier
 
   return (
-    <div className="flex items-center justify-between py-2 border-b border-trench-border/30 last:border-0 hover:bg-abyss-700/50 px-2 -mx-2 rounded transition-all">
-      <div className="flex items-center gap-3">
-        <div className={`w-2 h-2 rounded-full ${dotColor} ${glowClass}`}></div>
-        <span className="text-sm text-text-primary">{title}</span>
+    <div className="group bg-abyss-900/50 border border-trench-border rounded-lg p-3 hover:border-bio-cyan/30 transition-all hover:bg-abyss-700/30">
+      <div className="flex items-start justify-between mb-2">
+        <div className="flex flex-col gap-0.5">
+          <span className="text-xs font-bold text-text-primary truncate max-w-[140px] group-hover:text-bio-cyan transition-colors">
+            {projectName}
+          </span>
+          <span className="text-[10px] font-mono text-text-muted">
+            {pointer.esca_id?.slice(0, 8)}...
+          </span>
+        </div>
+        <div className={`text-[9px] font-black uppercase tracking-tighter px-1.5 py-0.5 rounded border ${tierColors}`}>
+          {tierLabels}
+        </div>
       </div>
-      <div className="flex items-center gap-1 text-text-muted text-xs">
-        <Clock size={12} />
-        {time}
+      
+      <div className="flex items-center justify-between mt-3 pt-2 border-t border-trench-border/30">
+        <div className="flex items-center gap-1.5">
+          <div className="w-1 h-1 rounded-full bg-bio-cyan glow-bio" />
+          <span className="text-[11px] font-bold text-text-muted">
+            {formatBytes(pointer.size_bytes)}
+          </span>
+        </div>
+        <div className="flex items-center gap-1 text-text-muted text-[10px]">
+          <Clock size={10} />
+          <span>{formatTimeAgo(pointer.created_at)}</span>
+        </div>
       </div>
     </div>
   )
