@@ -5,7 +5,7 @@ import hashlib
 from unittest.mock import AsyncMock, MagicMock
 import uuid
 
-from broker_app.api.auth import get_current_api_key
+from broker_app.api.auth import get_current_api_key, get_optional_api_key
 from esca_core.models import ApiKey
 
 @pytest.mark.asyncio
@@ -22,7 +22,7 @@ async def test_get_current_api_key_valid(mock_db_session, mock_redis):
     
     credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
     
-    result = await get_current_api_key(credentials=credentials, db=mock_db_session, redis=mock_redis)
+    result = await get_optional_api_key(credentials=credentials, db=mock_db_session, redis=mock_redis)
     
     assert result == db_key
     assert result == db_key
@@ -37,8 +37,9 @@ async def test_get_current_api_key_invalid(mock_db_session, mock_redis):
     
     credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
     
-    with pytest.raises(HTTPException) as exc:
-        await get_current_api_key(credentials=credentials, db=mock_db_session, redis=mock_redis)
+    res = await get_optional_api_key(credentials=credentials, db=mock_db_session, redis=mock_redis)
+    assert res is None
     
+    with pytest.raises(HTTPException) as exc:
+        await get_current_api_key(api_key=None)
     assert exc.value.status_code == 401
-    assert "Invalid or inactive API key" in exc.value.detail

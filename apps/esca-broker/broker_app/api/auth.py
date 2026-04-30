@@ -102,20 +102,28 @@ def require_project_role(required_role: ProjectRole):
         return member
     return _require_project_role
 
-async def get_current_api_key(
-    credentials: HTTPAuthorizationCredentials = Security(security),
+security_optional = HTTPBearer(auto_error=False)
+
+async def get_optional_api_key(
+    credentials: Optional[HTTPAuthorizationCredentials] = Security(security_optional),
     db: AsyncSession = Depends(get_db),
     redis: RedisClient = Depends(get_redis)
-) -> ApiKey:
+) -> Optional[ApiKey]:
+    if not credentials or not credentials.credentials:
+        return None
+        
     token = credentials.credentials
     token_hash = hashlib.sha256(token.encode()).hexdigest()
 
     # simplistic validation: query postgres cache it in redis later
     stmt = select(ApiKey).where(ApiKey.key_hash == token_hash, ApiKey.is_active == True)
     result = await db.execute(stmt)
-    db_key = result.scalar_one_or_none()
-    
-    if not db_key:
+    return result.scalar_one_or_none()
+
+async def get_current_api_key(
+    api_key: Optional[ApiKey] = Depends(get_optional_api_key)
+) -> ApiKey:
+    if not api_key:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or inactive API key",

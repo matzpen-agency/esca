@@ -7,7 +7,8 @@ import json
 from broker_app.main import app
 from broker_app.api.deps import get_db, get_redis, get_mongo, get_s3
 from broker_app.api.auth import get_current_api_key
-from esca_core.models import ApiKey, EscaPointer, Project
+from esca_core.models import ApiKey, EscaPointer, Project, User
+from broker_app.api.auth import get_current_user
 
 # Test data
 TEST_API_KEY = "test_key_123"
@@ -29,6 +30,7 @@ async def client(mock_db_session, mock_redis, mock_mongo, mock_s3, mock_api_key)
     app.dependency_overrides[get_mongo] = lambda: mock_mongo
     app.dependency_overrides[get_s3] = lambda: mock_s3
     app.dependency_overrides[get_current_api_key] = lambda: mock_api_key
+    app.dependency_overrides[get_current_user] = lambda: User(id=uuid.uuid4(), is_admin=True, email='test@test.com', name='Test')
     
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         yield ac
@@ -391,3 +393,76 @@ async def test_aggregate_not_found(client, mock_db_session):
     mock_db_session.execute.return_value = mock_result
     response = await client.post(f"/esca/{uuid.uuid4()}/aggregate", json={"pipeline": []})
     assert response.status_code == 404
+
+@pytest.mark.asyncio
+async def test_get_data_without_api_key_success(client, mock_db_session, mock_redis):
+    # Temporarily remove the dependency override for this test
+    app.dependency_overrides.pop(get_current_api_key, None)
+    
+    esca_id = uuid.uuid4()
+    pointer = EscaPointer(
+        esca_id=esca_id,
+        project_id=TEST_PROJECT_ID,
+        tier="redis",
+        physical_location=str(esca_id),
+        size_bytes=100
+    )
+    
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = pointer
+    mock_db_session.execute.return_value = mock_result
+    mock_redis.get_payload.return_value = b"shared data"
+    
+    response = await client.get(f"/esca/{esca_id}")
+    
+    assert response.status_code == 200
+    assert response.content == b"shared data"
+
+@pytest.mark.asyncio
+async def test_patch_data_without_api_key_fails(client, mock_db_session, mock_mongo):
+    app.dependency_overrides.pop(get_current_api_key, None)
+    
+    esca_id = uuid.uuid4()
+    response = await client.post(f"/esca/{esca_id}/patch", json={"patch": {"": {"a": 1}}})
+    
+    # HTTPBearer returns 403 or our dependency returns 401
+    assert response.status_code in [401, 403]
+
+@pytest.mark.asyncio
+async def test_patch_data_wrong_project_fails(client, mock_db_session, mock_mongo, mock_api_key):
+    esca_id = uuid.uuid4()
+    # Different project id than the API key's project id
+    pointer = EscaPointer(esca_id=esca_id, project_id=uuid.uuid4(), tier="mongo", physical_location="loc")
+    
+    mock_result = MagicMock()
+    # First query might be by API key hash (in get_current_api_key, but it's mocked)
+    # The pointer query returns the pointer, but its project_id != api_key.project_id
+    # However, our _get_pointer does the check inside the SQL query:
+    # stmt = stmt.where(EscaPointer.project_id == api_key.project_id)
+    # So if it's the wrong project, it will just return None!
+    mock_result.scalar_one_or_none.return_value = None
+    mock_db_session.execute.return_value = mock_result
+    
+    response = await client.post(f"/esca/{esca_id}/patch", json={"patch": {"": {"a": 1}}})
+    assert response.status_code == 404
+
+@pytest.mark.asyncio
+async def test_copy_data_success(client, mock_db_session, mock_redis, mock_project):
+    esca_id = uuid.uuid4()
+    pointer = EscaPointer(esca_id=esca_id, project_id=uuid.uuid4(), tier="redis", physical_location="loc", size_bytes=100)
+    
+    mock_result = MagicMock()
+    # _get_pointer returns the pointer (read access)
+    # the second query for Project returns mock_project
+    mock_result.scalar_one_or_none.side_effect = [pointer, mock_project]
+    mock_db_session.execute.return_value = mock_result
+    
+    mock_redis.get_payload.return_value = b"data to copy"
+    
+    response = await client.post(f"/esca/{esca_id}/copy")
+    assert response.status_code == 200
+    assert "esca_id" in response.json()
+    assert response.json()["tier"] == "redis"
+    mock_redis.set_payload.assert_called_once()
+    mock_db_session.add.assert_called_once()
+    mock_db_session.commit.assert_called_once()

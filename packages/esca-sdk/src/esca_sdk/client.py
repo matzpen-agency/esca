@@ -78,5 +78,11 @@ class EscaClient:
         response.raise_for_status()
         return response.json()
 
+    async def copy_pointer(self, esca_id: str) -> dict:
+        """Copies an existing pointer to the user's project to gain write access."""
+        response = await self.client.post(f"/esca/{esca_id}/copy")
+        response.raise_for_status()
+        return response.json()
+
     async def close(self):
         await self.client.aclose()

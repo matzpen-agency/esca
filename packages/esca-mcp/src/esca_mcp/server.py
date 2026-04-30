@@ -180,6 +180,17 @@ async def handle_list_tools() -> list[types.Tool]:
                 "required": ["esca_id", "other_id"],
             },
         ),
+        types.Tool(
+            name="esca_copy_pointer",
+            description="Copy a read-only Esca pointer into your own project so you can modify it. Use this if you get a permissions error when trying to write.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "esca_id": {"type": "string", "description": "The original Esca ID to copy."},
+                },
+                "required": ["esca_id"],
+            },
+        ),
     ]
 
 @server.call_tool()
@@ -263,6 +274,10 @@ async def handle_call_tool(
     elif name == "esca_json_diff":
         res = await client.diff_documents(arguments["esca_id"], arguments["other_id"])
         return [types.TextContent(type="text", text=json.dumps(res, indent=2))]
+
+    elif name == "esca_copy_pointer":
+        res = await client.copy_pointer(arguments["esca_id"])
+        return [types.TextContent(type="text", text=f"Pointer copied successfully. New Esca ID: {res['esca_id']}")]
 
     else:
         raise ValueError(f"Unknown tool: {name}")

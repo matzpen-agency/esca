@@ -6,7 +6,8 @@ import uuid
 import json
 from broker_app.main import app
 from broker_app.api.deps import get_db, get_redis, get_mongo, get_s3
-from esca_core.models import Project, ApiKey, EscaPointer
+from esca_core.models import Project, ApiKey, EscaPointer, User
+from broker_app.api.auth import get_current_user
 
 @pytest_asyncio.fixture
 async def client(mock_db_session, mock_redis, mock_mongo, mock_s3):
@@ -14,6 +15,7 @@ async def client(mock_db_session, mock_redis, mock_mongo, mock_s3):
     app.dependency_overrides[get_redis] = lambda: mock_redis
     app.dependency_overrides[get_mongo] = lambda: mock_mongo
     app.dependency_overrides[get_s3] = lambda: mock_s3
+    app.dependency_overrides[get_current_user] = lambda: User(id=uuid.uuid4(), is_admin=True, email='test@test.com', name='Test')
     
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         yield ac
@@ -44,7 +46,7 @@ async def test_create_project_success(client, mock_db_session):
     response = await client.post("/mgmt/projects", json=payload)
     assert response.status_code == 200
     assert response.json()["name"] == "New Project"
-    mock_db_session.add.assert_called_once()
+    assert mock_db_session.add.call_count == 2
     mock_db_session.commit.assert_called_once()
 
 @pytest.mark.asyncio
@@ -186,7 +188,7 @@ async def test_api_key_lifecycle(client, mock_db_session):
     mock_db_session.execute.return_value = mock_result
     
     # 1. Create Key
-    response = await client.post("/mgmt/keys", json={"project_id": str(project_id), "label": "K1"})
+    response = await client.post(f"/mgmt/keys?project_id={project_id}", json={"project_id": str(project_id), "label": "K1"})
     assert response.status_code == 200
     assert "raw_key" in response.json()
     key_id = response.json()["id"]

@@ -1,7 +1,7 @@
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 from broker_app.api.deps import get_db, get_redis, get_mongo, get_s3
-from broker_app.api.auth import get_current_api_key
+from broker_app.api.auth import get_current_api_key, get_optional_api_key
 from fastapi import HTTPException, Request
 import uuid
 from fastapi.security import HTTPAuthorizationCredentials
@@ -36,7 +36,7 @@ async def test_get_current_api_key_success():
     
     auth = HTTPAuthorizationCredentials(scheme="Bearer", credentials="test_key")
     
-    res = await get_current_api_key(auth, mock_db)
+    res = await get_optional_api_key(auth, mock_db)
     assert res.id == key_id
 
 @pytest.mark.asyncio
@@ -48,8 +48,11 @@ async def test_get_current_api_key_invalid():
     
     auth = HTTPAuthorizationCredentials(scheme="Bearer", credentials="bad_key")
     
+    res = await get_optional_api_key(auth, mock_db)
+    assert res is None
+    
     with pytest.raises(HTTPException) as exc:
-        await get_current_api_key(auth, mock_db)
+        await get_current_api_key(None)
     assert exc.value.status_code == 401
 
 @pytest.mark.asyncio
@@ -62,6 +65,9 @@ async def test_get_current_api_key_inactive():
     
     auth = HTTPAuthorizationCredentials(scheme="Bearer", credentials="test_key")
     
+    res = await get_optional_api_key(auth, mock_db)
+    assert res is None
+    
     with pytest.raises(HTTPException) as exc:
-        await get_current_api_key(auth, mock_db)
+        await get_current_api_key(None)
     assert exc.value.status_code == 401
