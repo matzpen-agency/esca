@@ -6,6 +6,7 @@ from broker_app.api.auth import get_current_user, require_admin, require_project
 from esca_core.models import User, ProjectMember, ProjectRole, UserRead, ProjectMemberRead
 from typing import List
 import uuid
+from pydantic import BaseModel
 
 router = APIRouter(tags=["Users"])
 
@@ -95,10 +96,14 @@ async def remove_project_member(
     await db.commit()
     return {"message": "Member removed"}
 
+
+class UserUpdate(BaseModel):
+    is_admin: bool
+
 @router.patch("/{user_id}", response_model=UserRead)
 async def update_user(
     user_id: uuid.UUID,
-    is_admin: bool,
+    update: UserUpdate,
     db: AsyncSession = Depends(get_db),
     admin: User = Depends(require_admin)
 ):
@@ -108,7 +113,7 @@ async def update_user(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     
-    user.is_admin = is_admin
+    user.is_admin = update.is_admin
     db.add(user)
     await db.commit()
     await db.refresh(user)

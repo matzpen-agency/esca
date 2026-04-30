@@ -216,7 +216,7 @@ export function useUpdateUser() {
     mutationFn: async ({ id, is_admin }: { id: string; is_admin: boolean }) => {
       const { data, error } = await client.PATCH('/users/{user_id}' as any, {
         params: { path: { user_id: id } },
-        query: { is_admin },
+        body: { is_admin },
       })
       if (error) throw error
       return data

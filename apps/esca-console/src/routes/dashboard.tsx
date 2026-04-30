@@ -116,9 +116,28 @@ function Dashboard() {
         <div className="bg-abyss-800 border border-trench-border rounded-md p-6">
           <h3 className="text-lg font-semibold mb-6">Recent Activity</h3>
           <div className="space-y-4">
-            <ActivityItem title="System connected to DB" time="Just now" type="success" />
-            <ActivityItem title="Stats synchronized" time="Now" type="info" />
-            <ActivityItem title="Monitoring active" time="Real-time" type="success" />
+            {stats && (
+              <>
+                <ActivityItem 
+                  title={`Monitoring ${stats.total_projects} projects`} 
+                  time="Real-time" 
+                  type="info" 
+                />
+                <ActivityItem 
+                  title={`${formatBytes(stats.total_storage_bytes)} synchronized`} 
+                  time="Just now" 
+                  type="success" 
+                />
+                <ActivityItem 
+                  title={`${stats.total_keys} API keys active`} 
+                  time="Active" 
+                  type="success" 
+                />
+              </>
+            )}
+            {!stats && (
+              <p className="text-sm text-text-muted italic">Initializing monitoring...</p>
+            )}
           </div>
         </div>
       </div>

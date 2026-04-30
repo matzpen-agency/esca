@@ -152,6 +152,11 @@ function UserList() {
   const [search, setSearch] = useState('')
 
   const handleToggleAdmin = async (user: User) => {
+    const action = user.is_admin ? 'revoke admin privileges from' : 'grant admin privileges to'
+    if (!window.confirm(`Are you sure you want to ${action} ${user.email}?`)) {
+      return
+    }
+
     try {
       await updateUser.mutateAsync({
         id: user.id,

@@ -189,18 +189,21 @@ function ProjectCard({ project, onDelete }: { project: Project; onDelete: () => 
           <div className="w-10 h-10 bg-abyss-900 rounded-md border border-trench-border flex items-center justify-center text-bio-cyan shrink-0">
             <Database size={20} />
           </div>
-          <div className="flex-1">
+          <div className="flex-1 min-h-[48px] flex flex-col justify-center">
             {isEditing ? (
-              <input 
-                type="text"
-                value={editName}
-                onChange={(e) => setEditName(e.target.value)}
-                className="w-full bg-abyss-900 border border-trench-border rounded px-2 py-1 text-sm outline-none focus:border-bio-cyan"
-              />
+              <div className="space-y-1">
+                <input 
+                  type="text"
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full bg-abyss-900 border border-bio-cyan/50 rounded px-2 py-1 text-sm outline-none focus:border-bio-cyan glow-bio-sm"
+                  autoFocus
+                />
+              </div>
             ) : (
-              <h3 className="font-bold text-lg">{project.name}</h3>
+              <h3 className="font-bold text-lg leading-tight truncate">{project.name}</h3>
             )}
-            <p className="text-xs text-text-muted font-mono">{project.id}</p>
+            <p className="text-[10px] text-text-muted font-mono mt-0.5 opacity-50">{project.id}</p>
           </div>
         </div>
         <div className="flex gap-1">

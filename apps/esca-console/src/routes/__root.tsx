@@ -1,9 +1,11 @@
 import { createRootRouteWithContext, Link, Outlet, useLocation, redirect } from '@tanstack/react-router'
 import { TanStackRouterDevtools } from '@tanstack/router-devtools'
-import { LayoutDashboard, Database, Key, Activity, ChevronRight, HardDrive, LogOut, User as UserIcon } from 'lucide-react'
+import { LayoutDashboard, Database, Key, Activity, HardDrive, LogOut, User as UserIcon } from 'lucide-react'
 import { EscaCursor } from '../components/EscaCursor'
 import { DeepOceanBackground } from '../components/DeepOceanBackground'
 import { useAuth } from '../hooks/useAuth'
+import { Logo } from '../components/Logo'
+import { Breadcrumbs } from '../components/Breadcrumbs'
 
 interface MyRouterContext {
   auth: ReturnType<typeof useAuth>
@@ -46,22 +48,17 @@ function RootComponent() {
   }
 
   return (
-    <div className="flex min-h-screen bg-transparent text-text-primary relative overflow-hidden">
+    <div className="flex h-screen bg-transparent text-text-primary relative overflow-hidden">
       <DeepOceanBackground />
       <EscaCursor />
       
       {/* Sidebar */}
-      <aside className="w-64 bg-abyss-800/40 backdrop-blur-xl border-r border-trench-border flex flex-col z-20">
-        <div className="p-6 flex items-center gap-3">
-          <div className="w-10 h-10 flex items-center justify-center overflow-hidden rounded-lg">
-            <img src="/logo.png" alt="Esca Logo" className="w-full h-full object-contain" />
-          </div>
-          <h1 className="text-xl font-bold tracking-tight bg-gradient-to-r from-esca-glow to-bio-cyan bg-clip-text text-transparent">
-            Esca
-          </h1>
+      <aside className="w-64 h-full bg-abyss-800/40 backdrop-blur-xl border-r border-trench-border flex flex-col z-20 shrink-0">
+        <div className="p-6">
+          <Logo size="md" />
         </div>
 
-        <nav className="flex-1 px-4 space-y-2 py-4">
+        <nav className="flex-1 px-4 space-y-2 py-4 overflow-y-auto">
           <NavItem to="/dashboard" icon={<LayoutDashboard size={18} />} label="Dashboard" />
           <NavItem to="/projects" icon={<Database size={18} />} label="Projects" />
           <NavItem to="/keys" icon={<Key size={18} />} label="API Keys" />
@@ -81,13 +78,9 @@ function RootComponent() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 flex flex-col z-10">
-        <header className="h-16 border-b border-trench-border bg-abyss-900/40 backdrop-blur-md flex items-center justify-between px-8 sticky top-0 z-10">
-          <div className="flex items-center gap-2 text-text-muted text-sm">
-            <span>Esca</span>
-            <ChevronRight size={14} />
-            <span className="text-text-primary">Console</span>
-          </div>
+      <main className="flex-1 flex flex-col z-10 overflow-hidden">
+        <header className="h-16 border-b border-trench-border bg-abyss-900/40 backdrop-blur-md flex items-center justify-between px-8 z-20 shrink-0">
+          <Breadcrumbs />
           
           <div className="flex items-center gap-4">
             <div className="flex flex-col items-end mr-2">
@@ -100,8 +93,10 @@ function RootComponent() {
           </div>
         </header>
 
-        <div className="p-8">
-          <Outlet />
+        <div className="flex-1 overflow-y-auto p-8 custom-scrollbar">
+          <div className="max-w-7xl mx-auto">
+            <Outlet />
+          </div>
         </div>
       </main>
 

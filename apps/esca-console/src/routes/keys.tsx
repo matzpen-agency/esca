@@ -2,14 +2,30 @@ import { createFileRoute } from '@tanstack/react-router'
 import { Key, Plus, Trash2, Copy, Check, AlertCircle } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import { useApiKeys, useProjects, useCreateApiKey, useDeleteApiKey } from '../api/queries'
+import { ProjectMultiSelect } from '../components/ProjectMultiSelect'
+import { useSearch, useNavigate } from '@tanstack/react-router'
+import { z } from 'zod'
+import { useMemo } from 'react'
 import type { ApiKey, Project } from '../api/types'
 
+const keysSearchSchema = z.object({
+  project_id: z.union([z.string(), z.array(z.string())]).optional().transform((val) => {
+    if (!val) return undefined
+    return Array.isArray(val) ? val : [val]
+  }),
+})
+
 export const Route = createFileRoute('/keys')({
+  validateSearch: (search) => keysSearchSchema.parse(search),
   component: KeysPage,
 })
 
 function KeysPage() {
-  const { data: keys = [], isLoading: isKeysLoading } = useApiKeys()
+  const search = useSearch({ from: '/keys' })
+  const navigate = useNavigate({ from: '/keys' })
+  const selectedProjectIds = useMemo(() => search.project_id || [], [search.project_id])
+
+  const { data: keys = [], isLoading: isKeysLoading } = useApiKeys(selectedProjectIds.length > 0 ? selectedProjectIds[0] : undefined)
   const { data: projects = [], isLoading: isProjectsLoading } = useProjects()
   const createKey = useCreateApiKey()
   const deleteKey = useDeleteApiKey()
@@ -64,13 +80,20 @@ function KeysPage() {
           <h2 className="text-3xl font-bold tracking-tight">API Keys</h2>
           <p className="text-text-muted">Manage authentication keys for your projects.</p>
         </div>
+        <div className="flex items-center gap-3">
+          <ProjectMultiSelect 
+            projects={projects} 
+            selectedIds={selectedProjectIds} 
+            onChange={(ids) => navigate({ search: (prev) => ({ ...prev, project_id: ids.length > 0 ? ids : undefined }) })} 
+          />
           <button 
             onClick={() => setIsCreating(true)}
             disabled={projects.length === 0 || projects.every((p: Project) => p.role === 'guest')}
-            className="bg-esca-glow text-abyss-900 px-4 py-2 rounded-md font-semibold flex items-center gap-2 hover:opacity-90 transition-all glow-esca disabled:opacity-50 disabled:cursor-not-allowed"
+            className="bg-esca-glow text-abyss-900 px-4 py-2 rounded-md font-semibold flex items-center gap-2 hover:opacity-90 transition-all glow-esca disabled:opacity-50 disabled:cursor-not-allowed h-[42px]"
           >
             <Plus size={18} /> New API Key
           </button>
+        </div>
       </div>
 
       {newlyCreatedKey && (
@@ -163,7 +186,7 @@ function KeysPage() {
                 <th className="px-6 py-4 text-xs uppercase tracking-wider text-text-muted font-semibold">Label</th>
                 <th className="px-6 py-4 text-xs uppercase tracking-wider text-text-muted font-semibold">Project</th>
                 <th className="px-6 py-4 text-xs uppercase tracking-wider text-text-muted font-semibold">Status</th>
-                <th className="px-6 py-4 text-xs uppercase tracking-wider text-text-muted font-semibold">Last Used</th>
+                <th className="px-6 py-4 text-xs uppercase tracking-wider text-text-muted font-semibold">Created</th>
                 <th className="px-6 py-4 text-xs uppercase tracking-wider text-text-muted font-semibold text-right">Actions</th>
               </tr>
             </thead>
@@ -175,15 +198,17 @@ function KeysPage() {
                   </td>
                 </tr>
               ) : (
-                keys.map((key: ApiKey) => (
-                  <KeyRow 
-                    key={key.id} 
-                    apiKey={key} 
-                    projectName={projects.find((p: Project) => p.id === key.project_id)?.name || 'Unknown'} 
-                    role={projects.find((p: Project) => p.id === key.project_id)?.role || 'manager'}
-                    onDelete={() => key.id && handleDeleteKey(key.id, key.project_id)}
-                  />
-                ))
+                keys
+                  .filter((key: ApiKey) => selectedProjectIds.length === 0 || selectedProjectIds.includes(key.project_id))
+                  .map((key: ApiKey) => (
+                    <KeyRow 
+                      key={key.id} 
+                      apiKey={key} 
+                      projectName={projects.find((p: Project) => p.id === key.project_id)?.name || 'Unknown'} 
+                      role={projects.find((p: Project) => p.id === key.project_id)?.role || 'manager'}
+                      onDelete={() => key.id && handleDeleteKey(key.id, key.project_id)}
+                    />
+                  ))
               )}
             </tbody>
           </table>
@@ -209,8 +234,10 @@ function KeyRow({ apiKey, projectName, role, onDelete }: { apiKey: ApiKey; proje
           Active
         </span>
       </td>
-      <td className="px-6 py-4 text-sm text-text-muted font-mono">
-        {apiKey.last_used ? new Date(apiKey.last_used).toLocaleDateString() : 'Never'}
+      <td className="px-6 py-4 text-sm text-text-muted">
+        <span className="font-medium">
+            {apiKey.created_at ? new Date(apiKey.created_at).toLocaleDateString() : 'Unknown'}
+        </span>
       </td>
       <td className="px-6 py-4 text-right">
         {role !== 'guest' && (
