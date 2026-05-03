@@ -1,0 +1,44 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "esca.fullname" . }}-console
+  labels:
+    {{- include "esca.labels" . | nindent 4 }}
+    app.kubernetes.io/component: console
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "esca.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: console
+  template:
+    metadata:
+      labels:
+        {{- include "esca.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: console
+    spec:
+      containers:
+        - name: console
+          image: "{{ .Values.images.console.repository }}:{{ .Values.images.console.tag }}"
+          imagePullPolicy: {{ .Values.images.console.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 7080
+              protocol: TCP
+          env:
+            - name: BACKEND_URL
+              value: {{ printf "http://%s-broker:%d" (include "esca.fullname" .) (int .Values.services.broker.port) | quote }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "esca.fullname" . }}-config
+          volumeMounts:
+            - name: nginx-config
+              mountPath: /etc/nginx/templates/default.conf.template
+              subPath: default.conf.template
+              readOnly: true
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: nginx-config
+          configMap:
+            name: {{ include "esca.fullname" . }}-console-nginx

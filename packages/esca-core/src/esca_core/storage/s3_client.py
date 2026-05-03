@@ -6,21 +6,27 @@ import os
 import re
 
 class S3Client:
-    def __init__(self, endpoint_url: str, aws_access_key_id: str, aws_secret_access_key: str, region_name: str = "us-east-1", bucket: str = "esca-tier3"):
+    def __init__(self, endpoint_url: str, aws_access_key_id: str, aws_secret_access_key: str, region_name: str = "us-east-1", bucket: str = "esca-tier3", ca_cert_path: Optional[str] = None):
         self.endpoint_url = endpoint_url
         self.aws_access_key_id = aws_access_key_id
         self.aws_secret_access_key = aws_secret_access_key
         self.region_name = region_name
         self.bucket = bucket
+        self.ca_cert_path = ca_cert_path
         self.session = aiobotocore.session.get_session()
 
     def _get_client(self):
+        kwargs = {}
+        if self.ca_cert_path:
+            kwargs['verify'] = self.ca_cert_path
+            
         return self.session.create_client(
             "s3",
             endpoint_url=self.endpoint_url,
             aws_access_key_id=self.aws_access_key_id,
             aws_secret_access_key=self.aws_secret_access_key,
             region_name=self.region_name,
+            **kwargs
         )
 
     async def ensure_bucket(self):
@@ -73,12 +79,18 @@ class S3Client:
     async def query_sql(self, key: str, sql: str) -> list[dict]:
         # DuckDB needs S3 credentials. Since we are using endpoint_url (MinIO), 
         # we need to configure it properly.
+        if self.ca_cert_path:
+            os.environ["SSL_CERT_FILE"] = self.ca_cert_path
+            
         con = duckdb.connect()
         con.execute("INSTALL httpfs; LOAD httpfs;")
         con.execute(f"SET s3_endpoint='{self.endpoint_url.replace('http://', '').replace('https://', '')}';")
         con.execute(f"SET s3_access_key_id='{self.aws_access_key_id}';")
         con.execute(f"SET s3_secret_access_key='{self.aws_secret_access_key}';")
-        con.execute("SET s3_use_ssl=false;") # For local MinIO usually
+        if self.ca_cert_path:
+            con.execute("SET s3_use_ssl=true;")
+        else:
+            con.execute("SET s3_use_ssl=false;") # For local MinIO usually
         con.execute("SET s3_url_style='path';")
 
         s3_path = f"s3://{self.bucket}/{key}"

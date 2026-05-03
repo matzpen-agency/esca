@@ -11,6 +11,11 @@ class Settings(BaseSettings):
     AWS_ACCESS_KEY_ID: str = "minioadmin"
     AWS_SECRET_ACCESS_KEY: str = "minioadmin"
     
+    CA_CERT_PATH: Optional[str] = None
+    MONGO_TLS_CERT_KEY_FILE: Optional[str] = None
+    PG_TLS_CERT_FILE: Optional[str] = None
+    PG_TLS_KEY_FILE: Optional[str] = None
+    
     MIN_RETENTION_HOURS: int = 1
     MAX_RETENTION_HOURS: int = 168  # 7 days
     

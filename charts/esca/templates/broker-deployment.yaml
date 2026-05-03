@@ -1,0 +1,44 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "esca.fullname" . }}-broker
+  labels:
+    {{- include "esca.labels" . | nindent 4 }}
+    app.kubernetes.io/component: broker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "esca.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: broker
+  template:
+    metadata:
+      labels:
+        {{- include "esca.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: broker
+    spec:
+      initContainers:
+        - name: db-migration
+          image: "{{ .Values.images.broker.repository }}:{{ .Values.images.broker.tag }}"
+          command: ["sh", "-c", "uv run alembic -c ../../alembic.ini upgrade head"]
+          envFrom:
+            - configMapRef:
+                name: {{ include "esca.fullname" . }}-config
+            - secretRef:
+                name: {{ include "esca.fullname" . }}-secrets
+      containers:
+        - name: broker
+          image: "{{ .Values.images.broker.repository }}:{{ .Values.images.broker.tag }}"
+          imagePullPolicy: {{ .Values.images.broker.pullPolicy }}
+          command: ["sh", "-c", "uv run uvicorn broker_app.main:app --host 0.0.0.0 --port 7000"]
+          ports:
+            - name: http
+              containerPort: 7000
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: {{ include "esca.fullname" . }}-config
+            - secretRef:
+                name: {{ include "esca.fullname" . }}-secrets
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}

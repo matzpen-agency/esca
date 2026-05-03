@@ -1,0 +1,9 @@
+{{- if .Values.services.compute.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "esca.fullname" . }}-compute
+...
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+{{- end }}

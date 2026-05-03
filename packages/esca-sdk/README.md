@@ -51,3 +51,17 @@ Saves raw binary data to the Esca broker. It automatically determines the approp
 
 ### `async load_head(esca_id: str)`
 Retrieves the raw payload data for the given Esca ID.
+
+## 🛠️ Packaging
+
+To package the SDK for manual distribution or upload to a private repository (e.g., Artifactory), you can use `uv`:
+
+```bash
+# From the repository root
+uv build --package esca-sdk
+
+# OR from inside the packages/esca-sdk directory
+uv build
+```
+
+The build artifacts (`.whl` and `.tar.gz`) will be generated in the `packages/esca-sdk/dist/` directory.

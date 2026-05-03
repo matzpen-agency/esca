@@ -2,9 +2,13 @@ import redis.asyncio as redis
 from typing import Optional
 
 class RedisClient:
-    def __init__(self, url: str):
+    def __init__(self, url: str, ssl_ca_certs: Optional[str] = None):
         self._url = url
-        self._pool = redis.ConnectionPool.from_url(url, max_connections=50)
+        kwargs = {}
+        if ssl_ca_certs:
+            kwargs['ssl_ca_certs'] = ssl_ca_certs
+            kwargs['ssl_cert_reqs'] = "required"
+        self._pool = redis.ConnectionPool.from_url(url, max_connections=50, **kwargs)
 
     @property
     def client(self) -> redis.Redis:

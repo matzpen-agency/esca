@@ -61,6 +61,24 @@ Esca allows you to define custom retention policies per project:
 
 *Note: Resource usage scales with the size and frequency of payloads being processed.*
 
+## 🔐 Security & Advanced Configuration
+
+Esca supports enterprise-grade connection modes for its storage backends and authentication:
+
+### TLS & Mutual TLS (mTLS)
+You can configure Esca to use custom CAs and client certificates for connecting to Postgres, MongoDB, Redis, and S3.
+- **Custom CA**: Set `CA_CERT_PATH` to a `.crt` file to trust a custom root for all backend connections.
+- **Database mTLS**: Use `PG_TLS_*` and `MONGO_TLS_*` variables to provide client certificates for authenticated database access.
+
+To test these features locally, use the provided TLS test suite:
+```bash
+./scripts/gen_certs.sh
+docker compose -f docker-compose.tls.yml up
+```
+
+### SSO / OIDC
+Esca supports Google and Keycloak (or any OIDC provider) for user authentication. Enable them in your `.env` file by setting `ENABLE_GOOGLE` or `ENABLE_KEYCLOAK` to `true`.
+
 ## 📦 Project Structure
 
 - `apps/`: Containerized services (Broker, Compute, Console).
@@ -69,6 +87,16 @@ Esca allows you to define custom retention policies per project:
   - `esca-core`: Core drivers and shared logic.
   - `esca-mcp`: Model Context Protocol server integration.
 - `scripts/`: Utility scripts for verification and maintenance.
+
+## 📦 Building & Distribution
+
+To package the Python SDK for manual distribution or upload to a private repository (e.g., Artifactory), use the following command:
+
+```bash
+uv build --package esca-sdk
+```
+
+This will generate the `.whl` and `.tar.gz` artifacts in `packages/esca-sdk/dist/`.
 
 ## 📜 License
 [Insert License Information]

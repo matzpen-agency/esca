@@ -1,0 +1,9 @@
+{{- if .Values.services.compute.enabled }}
+apiVersion: v1
+kind: ServiceAccount
+...
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "esca.fullname" . }}-compute
+    namespace: {{ .Release.Namespace }}
+{{- end }}

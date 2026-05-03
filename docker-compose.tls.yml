@@ -1,0 +1,58 @@
+version: "3.8"
+
+services:
+  # Override storage services with TLS configurations
+  postgres:
+    volumes:
+      - ./certs:/etc/ssl/certs:ro
+    command: 
+      - "-c"
+      - "ssl=on"
+      - "-c"
+      - "ssl_cert_file=/etc/ssl/certs/postgres.crt"
+      - "-c"
+      - "ssl_key_file=/etc/ssl/certs/postgres.key"
+      - "-c"
+      - "ssl_ca_file=/etc/ssl/certs/ca.crt"
+
+  redis:
+    volumes:
+      - ./certs:/etc/ssl/certs:ro
+    command: >
+      redis-server 
+      --tls-port 6379 
+      --port 0 
+      --tls-cert-file /etc/ssl/certs/redis.crt 
+      --tls-key-file /etc/ssl/certs/redis.key 
+      --tls-ca-cert-file /etc/ssl/certs/ca.crt
+      --tls-auth-clients no
+
+  mongodb:
+    volumes:
+      - ./certs:/etc/ssl/certs:ro
+    command: >
+      mongod
+      --tlsMode requireTLS
+      --tlsCertificateKeyFile /etc/ssl/certs/mongo.pem
+      --tlsCAFile /etc/ssl/certs/ca.crt
+
+  minio:
+    command: server /data --console-address ":9001" --certs-dir /etc/ssl/certs
+    volumes:
+      - ./certs/ca.crt:/etc/ssl/certs/CAs/ca.crt:ro
+      - ./certs/postgres.crt:/etc/ssl/certs/public.crt:ro
+      - ./certs/postgres.key:/etc/ssl/certs/private.key:ro
+
+  # Override Esca Broker to use TLS to connect to the databases
+  esca-broker:
+    volumes:
+      - ./certs:/etc/ssl/certs:ro
+    environment:
+      - CA_CERT_PATH=/etc/ssl/certs/ca.crt
+      - MONGO_TLS_CERT_KEY_FILE=/etc/ssl/certs/mongo.pem
+      - PG_TLS_CERT_FILE=/etc/ssl/certs/postgres.crt
+      - PG_TLS_KEY_FILE=/etc/ssl/certs/postgres.key
+      # Update URLs to use secure protocols
+      - REDIS_URL=rediss://redis:6379/0
+      - MONGO_URL=mongodb://mongodb:27017
+      - S3_ENDPOINT_URL=https://minio:9000

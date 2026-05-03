@@ -4,8 +4,16 @@ import json
 import jsonpatch
 
 class MongoClient:
-    def __init__(self, url: str):
-        self._client = AsyncIOMotorClient(url)
+    def __init__(self, url: str, tls_ca_file: Optional[str] = None, tls_cert_key_file: Optional[str] = None):
+        kwargs = {}
+        if tls_ca_file:
+            kwargs['tlsCAFile'] = tls_ca_file
+            kwargs['tls'] = True
+        if tls_cert_key_file:
+            kwargs['tlsCertificateKeyFile'] = tls_cert_key_file
+            kwargs['tls'] = True
+            
+        self._client = AsyncIOMotorClient(url, **kwargs)
         # Use default esca database and tier2_payloads collection
         self._db = self._client.get_database("esca")
         self._collection = self._db.get_collection("tier2_payloads")

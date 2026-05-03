@@ -1,0 +1,76 @@
+# Default values for esca.
+# This is a YAML-formatted file.
+
+# Global settings
+global:
+  namespace: "" # If empty, .Release.Namespace is used
+
+# Image settings
+images:
+  broker:
+    repository: esca-broker
+    tag: latest
+    pullPolicy: Always
+  compute:
+    repository: esca-compute
+    tag: latest
+    pullPolicy: Always
+  console:
+    repository: esca-console
+    tag: latest
+    pullPolicy: Always
+
+# External Storage Configuration (Mandatory)
+externalStorage:
+  postgres:
+    url: "postgresql+asyncpg://postgres:postgres@postgres:5432/esca"
+  redis:
+    url: "redis://redis:6379/0"
+  mongodb:
+    url: "mongodb://mongodb:27017"
+  s3:
+    endpointUrl: "http://minio:9000"
+    accessKeyId: "minioadmin"
+    secretAccessKey: "minioadmin"
+    region: "us-east-1"
+    bucketName: "esca-data"
+
+# Auth Settings
+auth:
+  jwtSecret: "supersecret"
+  apiSecretKey: "dev_secret_key_change_me"
+  google:
+    enabled: false
+    clientId: ""
+    clientSecret: ""
+  keycloak:
+    enabled: false
+    url: "http://localhost:8080/realms/esca"
+    clientId: "esca-broker"
+    clientSecret: ""
+
+# Service settings
+services:
+  broker:
+    port: 7000
+    route:
+      enabled: true
+      host: "broker-esca.apps.example.com"
+  compute:
+    enabled: false # Set to true to deploy the esca-compute service
+    port: 7001
+    mode: "AUTO" # Options: AUTO, K8S, SUBPROCESS
+  console:
+    port: 7080
+    route:
+      enabled: true
+      host: "console-esca.apps.example.com"
+
+# Resource limits (example defaults)
+resources:
+  limits:
+    cpu: 500m
+    memory: 512Mi
+  requests:
+    cpu: 100m
+    memory: 256Mi

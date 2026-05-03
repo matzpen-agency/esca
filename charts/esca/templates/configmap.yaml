@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "esca.fullname" . }}-config
+  labels:
+    {{- include "esca.labels" . | nindent 4 }}
+data:
+  DATABASE_URL: {{ .Values.externalStorage.postgres.url | quote }}
+  REDIS_URL: {{ .Values.externalStorage.redis.url | quote }}
+  MONGO_URL: {{ .Values.externalStorage.mongodb.url | quote }}
+  S3_ENDPOINT_URL: {{ .Values.externalStorage.s3.endpointUrl | quote }}
+  AWS_REGION: {{ .Values.externalStorage.s3.region | quote }}
+  S3_BUCKET_NAME: {{ .Values.externalStorage.s3.bucketName | quote }}
+  FRONTEND_URL: {{ printf "http://%s" .Values.services.console.route.host | quote }}
+  COMPUTE_MODE: {{ .Values.services.compute.mode | quote }}
+  K8S_NAMESPACE: {{ default .Release.Namespace .Values.global.namespace | quote }}
+  BACKEND_URL: {{ printf "http://%s-broker:%d" (include "esca.fullname" .) (int .Values.services.broker.port) | quote }}
+  VITE_API_URL: "/api"

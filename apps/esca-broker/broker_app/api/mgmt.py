@@ -222,8 +222,11 @@ async def list_keys(
 async def create_key(
     key_in: ApiKeyCreate, 
     db: AsyncSession = Depends(get_db),
-    member: ProjectMember = Depends(require_project_role(ProjectRole.DEVELOPER))
+    user: User = Depends(get_current_user)
 ):
+    # Manually check project role since project_id is in the body
+    member = await require_project_role(ProjectRole.DEVELOPER)(key_in.project_id, user, db)
+    
     # Generate a raw key
     raw_key = f"esca_{secrets.token_urlsafe(32)}"
     key_hash = hashlib.sha256(raw_key.encode()).hexdigest()

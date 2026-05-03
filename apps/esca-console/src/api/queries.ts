@@ -192,7 +192,8 @@ export function useDeletePointer() {
 }
 
 export function getDownloadUrl(escaId: string) {
-  return `${API_URL}/mgmt/pointers/${escaId}/download`
+  const token = localStorage.getItem('esca_token')
+  return `${API_URL}/mgmt/pointers/${escaId}/download?token=${token}`
 }
 
 // --- Users ---

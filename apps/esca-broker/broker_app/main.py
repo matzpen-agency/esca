@@ -24,12 +24,20 @@ from fastapi.responses import RedirectResponse
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.redis = RedisClient(settings.REDIS_URL)
-    app.state.mongo = MongoClient(settings.MONGO_URL)
+    app.state.redis = RedisClient(
+        url=settings.REDIS_URL,
+        ssl_ca_certs=settings.CA_CERT_PATH
+    )
+    app.state.mongo = MongoClient(
+        url=settings.MONGO_URL,
+        tls_ca_file=settings.CA_CERT_PATH,
+        tls_cert_key_file=settings.MONGO_TLS_CERT_KEY_FILE
+    )
     app.state.s3 = S3Client(
         endpoint_url=settings.S3_ENDPOINT_URL,
         aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
-        aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY
+        aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
+        ca_cert_path=settings.CA_CERT_PATH
     )
     await app.state.s3.ensure_bucket()
     
