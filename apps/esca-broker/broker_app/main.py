@@ -24,22 +24,35 @@ from fastapi.responses import RedirectResponse
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.redis = RedisClient(
-        url=settings.REDIS_URL,
-        ssl_ca_certs=settings.CA_CERT_PATH
-    )
-    app.state.mongo = MongoClient(
-        url=settings.MONGO_URL,
-        tls_ca_file=settings.CA_CERT_PATH,
-        tls_cert_key_file=settings.MONGO_TLS_CERT_KEY_FILE
-    )
-    app.state.s3 = S3Client(
-        endpoint_url=settings.S3_ENDPOINT_URL,
-        aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
-        aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
-        ca_cert_path=settings.CA_CERT_PATH
-    )
-    await app.state.s3.ensure_bucket()
+    app.state.redis = None
+    if settings.REDIS_URL:
+        app.state.redis = RedisClient(
+            url=settings.REDIS_URL,
+            ssl_ca_certs=settings.CA_CERT_PATH,
+            username=settings.REDIS_USERNAME,
+            password=settings.REDIS_PASSWORD,
+            ssl=settings.REDIS_SSL,
+            ssl_cert_reqs="none" if not settings.REDIS_VERIFY_SSL else None,
+            key_prefix=settings.REDIS_KEY_PREFIX
+        )
+        
+    app.state.mongo = None
+    if settings.MONGO_URL:
+        app.state.mongo = MongoClient(
+            url=settings.MONGO_URL,
+            tls_ca_file=settings.CA_CERT_PATH,
+            tls_cert_key_file=settings.MONGO_TLS_CERT_KEY_FILE
+        )
+        
+    app.state.s3 = None
+    if settings.S3_ENDPOINT_URL:
+        app.state.s3 = S3Client(
+            endpoint_url=settings.S3_ENDPOINT_URL,
+            aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
+            aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
+            ca_cert_path=settings.CA_CERT_PATH
+        )
+        await app.state.s3.ensure_bucket()
     
     # Start background cleanup task
     async def cleanup_loop():
@@ -70,8 +83,10 @@ async def lifespan(app: FastAPI):
     except asyncio.CancelledError:
         pass
         
-    await app.state.redis.close()
-    app.state.mongo.close()
+    if app.state.redis:
+        await app.state.redis.close()
+    if app.state.mongo:
+        app.state.mongo.close()
     # TODO: why not close s3 as well?
 
 app = FastAPI(title="Esca Broker API", lifespan=lifespan)

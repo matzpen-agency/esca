@@ -37,15 +37,18 @@ async def save_data(
     key_path = str(esca_id)
     
     # Tier logic
-    if size_bytes < 1_000_000:
+    tier = None
+    if redis is not None and size_bytes < 1_000_000:
         await redis.set_payload(key_path, payload)
         tier = "redis"
-    elif size_bytes <= 50_000_000:
+    elif mongo is not None and size_bytes <= 50_000_000:
         await mongo.set_payload(key_path, payload)
         tier = "mongo"
-    else:
+    elif s3 is not None:
         await s3.set_payload(key_path, payload)
         tier = "s3"
+    else:
+        raise HTTPException(status_code=500, detail="No storage tiers available for this payload size")
 
     pointer = EscaPointer(
         esca_id=esca_id,
@@ -163,8 +166,8 @@ async def project_data(
     mongo = Depends(get_mongo)
 ):
     pointer = await _get_pointer(esca_id, api_key, db, require_write=False)
-    if pointer.tier != "mongo":
-        raise HTTPException(status_code=400, detail="Projection is only supported for Mongo (Tier 2) documents.")
+    if pointer.tier != "mongo" or mongo is None:
+        raise HTTPException(status_code=400, detail="Projection is only supported for Mongo (Tier 2) documents, or Mongo is disabled.")
     
     fields = payload.get("fields", [])
     result = await mongo.project_fields(pointer.physical_location, fields)
@@ -179,8 +182,8 @@ async def patch_data(
     mongo = Depends(get_mongo)
 ):
     pointer = await _get_pointer(esca_id, api_key, db, require_write=True)
-    if pointer.tier != "mongo":
-        raise HTTPException(status_code=400, detail="Patching is only supported for Mongo (Tier 2) documents.")
+    if pointer.tier != "mongo" or mongo is None:
+        raise HTTPException(status_code=400, detail="Patching is only supported for Mongo (Tier 2) documents, or Mongo is disabled.")
     
     patch = payload.get("patch")
     if not patch:
@@ -198,8 +201,8 @@ async def slice_data(
     mongo = Depends(get_mongo)
 ):
     pointer = await _get_pointer(esca_id, api_key, db, require_write=True)
-    if pointer.tier != "mongo":
-        raise HTTPException(status_code=400, detail="Slicing is only supported for Mongo (Tier 2) documents.")
+    if pointer.tier != "mongo" or mongo is None:
+        raise HTTPException(status_code=400, detail="Slicing is only supported for Mongo (Tier 2) documents, or Mongo is disabled.")
     
     field = payload.get("field")
     start = payload.get("start", 0)
@@ -218,8 +221,8 @@ async def aggregate_data(
     mongo = Depends(get_mongo)
 ):
     pointer = await _get_pointer(esca_id, api_key, db, require_write=False)
-    if pointer.tier != "mongo":
-        raise HTTPException(status_code=400, detail="Aggregation is only supported for Mongo (Tier 2) documents.")
+    if pointer.tier != "mongo" or mongo is None:
+        raise HTTPException(status_code=400, detail="Aggregation is only supported for Mongo (Tier 2) documents, or Mongo is disabled.")
     
     pipeline = payload.get("pipeline", [])
     result = await mongo.aggregate(pipeline, key=pointer.physical_location)
@@ -343,12 +346,14 @@ async def copy_data(
     if not data:
         raise HTTPException(status_code=404, detail="Original physical payload not found")
         
-    if pointer.tier == "redis":
+    if pointer.tier == "redis" and redis:
         await redis.set_payload(new_key_path, data)
-    elif pointer.tier == "mongo":
+    elif pointer.tier == "mongo" and mongo:
         await mongo.set_payload(new_key_path, data)
-    elif pointer.tier == "s3":
+    elif pointer.tier == "s3" and s3:
         await s3.set_payload(new_key_path, data)
+    else:
+        raise HTTPException(status_code=500, detail="Target tier is not available")
 
     new_pointer = EscaPointer(
         esca_id=new_esca_id,

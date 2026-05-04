@@ -205,3 +205,31 @@ async def test_api_key_lifecycle(client, mock_db_session):
     response = await client.delete(f"/mgmt/keys/{keys[0].id}")
     assert response.status_code == 200
     mock_db_session.delete.assert_called_once()
+
+@pytest.mark.asyncio
+async def test_health_check_disabled_tiers(client, mock_db_session):
+    # Disable mongo and s3, leave redis enabled
+    app.dependency_overrides[get_mongo] = lambda: None
+    app.dependency_overrides[get_s3] = lambda: None
+    
+    # Let's mock the redis ping
+    mock_redis = MagicMock()
+    mock_redis.ping = AsyncMock(return_value=True)
+    app.dependency_overrides[get_redis] = lambda: mock_redis
+    
+    mock_db_session.execute = AsyncMock() # mock postgres up
+    
+    response = await client.get("/mgmt/health")
+    
+    assert response.status_code == 200
+    data = response.json()
+    assert data["mongo"] == "disabled"
+    assert data["s3"] == "disabled"
+    assert data["redis"] == "up"
+    assert data["postgres"] == "up"
+    # Should be healthy because all enabled components are up
+    assert data["status"] == "healthy"
+    
+    app.dependency_overrides.pop(get_redis, None)
+    app.dependency_overrides.pop(get_mongo, None)
+    app.dependency_overrides.pop(get_s3, None)

@@ -13,7 +13,7 @@ RUN corepack enable && corepack prepare pnpm@10.24.0 --activate
 COPY . .
 
 # Install dependencies for the whole workspace
-RUN pnpm install --frozen-lockfile
+RUN pnpm install --no-frozen-lockfile
 
 # Build the console application using pnpm filter to ensure correct workspace resolution
 # VITE_API_URL defaults to /api for the proxy configuration

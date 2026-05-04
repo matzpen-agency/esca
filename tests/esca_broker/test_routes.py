@@ -466,3 +466,65 @@ async def test_copy_data_success(client, mock_db_session, mock_redis, mock_proje
     mock_redis.set_payload.assert_called_once()
     mock_db_session.add.assert_called_once()
     mock_db_session.commit.assert_called_once()
+
+@pytest.mark.asyncio
+async def test_save_data_no_tiers_available(client, mock_db_session, mock_project):
+    # Disable all tiers
+    app.dependency_overrides[get_redis] = lambda: None
+    app.dependency_overrides[get_mongo] = lambda: None
+    app.dependency_overrides[get_s3] = lambda: None
+    
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = mock_project
+    mock_db_session.execute.return_value = mock_result
+    
+    payload = b"test payload"
+    response = await client.post("/esca/save", content=payload)
+    
+    assert response.status_code == 500
+    assert "No storage tiers available" in response.json()["detail"]
+    
+    # Restore
+    app.dependency_overrides.pop(get_redis, None)
+    app.dependency_overrides.pop(get_mongo, None)
+    app.dependency_overrides.pop(get_s3, None)
+
+@pytest.mark.asyncio
+async def test_patch_data_mongo_disabled(client, mock_db_session):
+    # Disable mongo
+    app.dependency_overrides[get_mongo] = lambda: None
+    
+    esca_id = uuid.uuid4()
+    pointer = EscaPointer(esca_id=esca_id, project_id=TEST_PROJECT_ID, tier="mongo", physical_location="loc")
+    
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = pointer
+    mock_db_session.execute.return_value = mock_result
+    
+    response = await client.post(f"/esca/{esca_id}/patch", json={"patch": {"": {"a": 1}}})
+    
+    assert response.status_code == 400
+    assert "disabled" in response.json()["detail"].lower()
+    
+    app.dependency_overrides.pop(get_mongo, None)
+
+@pytest.mark.asyncio
+async def test_copy_data_tier_disabled(client, mock_db_session, mock_project, mock_s3):
+    # Disable mongo but leave s3 enabled, try copying a mongo pointer
+    app.dependency_overrides[get_mongo] = lambda: None
+    
+    esca_id = uuid.uuid4()
+    pointer = EscaPointer(esca_id=esca_id, project_id=uuid.uuid4(), tier="mongo", physical_location="loc", size_bytes=100)
+    
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.side_effect = [pointer, mock_project]
+    mock_db_session.execute.return_value = mock_result
+    
+    # Since we need to get original payload to copy, wait... get_payload_from_tier will return None because mongo is disabled
+    response = await client.post(f"/esca/{esca_id}/copy")
+    
+    # physical payload not found
+    assert response.status_code == 404
+    assert "Original physical payload not found" in response.json()["detail"]
+    
+    app.dependency_overrides.pop(get_mongo, None)

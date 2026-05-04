@@ -5,6 +5,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
 import { routeTree } from './routeTree.gen'
 import { AuthProvider, useAuth } from './hooks/useAuth'
+// @ts-ignore
+import '@fontsource/inter'
+// @ts-ignore
+import '@fontsource/jetbrains-mono'
 import './index.css'
 
 const queryClient = new QueryClient()

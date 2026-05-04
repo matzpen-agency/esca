@@ -16,3 +16,6 @@ data:
   K8S_NAMESPACE: {{ default .Release.Namespace .Values.global.namespace | quote }}
   BACKEND_URL: {{ printf "http://%s-broker:%d" (include "esca.fullname" .) (int .Values.services.broker.port) | quote }}
   VITE_API_URL: "/api"
+  UV_CACHE_DIR: "/tmp/.uv-cache"
+  UV_PYTHON_INSTALL_DIR: "/tmp/.uv-python"
+  HOME: "/tmp"

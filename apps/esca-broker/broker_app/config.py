@@ -5,9 +5,15 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/esca"
-    REDIS_URL: str = "redis://localhost:6379/0"
-    MONGO_URL: str = "mongodb://localhost:27017"
-    S3_ENDPOINT_URL: str = "http://localhost:9000"
+    REDIS_URL: Optional[str] = None
+    REDIS_USERNAME: Optional[str] = None
+    REDIS_PASSWORD: Optional[str] = None
+    REDIS_SSL: bool = False
+    REDIS_VERIFY_SSL: bool = True
+    REDIS_KEY_PREFIX: Optional[str] = None
+    
+    MONGO_URL: Optional[str] = None
+    S3_ENDPOINT_URL: Optional[str] = None
     AWS_ACCESS_KEY_ID: str = "minioadmin"
     AWS_SECRET_ACCESS_KEY: str = "minioadmin"
     

@@ -20,7 +20,7 @@ spec:
       initContainers:
         - name: db-migration
           image: "{{ .Values.images.broker.repository }}:{{ .Values.images.broker.tag }}"
-          command: ["sh", "-c", "uv run alembic -c ../../alembic.ini upgrade head"]
+          command: ["sh", "-c", "uv run --no-sync alembic -c ../../alembic.ini upgrade head"]
           envFrom:
             - configMapRef:
                 name: {{ include "esca.fullname" . }}-config
@@ -30,7 +30,7 @@ spec:
         - name: broker
           image: "{{ .Values.images.broker.repository }}:{{ .Values.images.broker.tag }}"
           imagePullPolicy: {{ .Values.images.broker.pullPolicy }}
-          command: ["sh", "-c", "uv run uvicorn broker_app.main:app --host 0.0.0.0 --port 7000"]
+          command: ["sh", "-c", "uv run --no-sync uvicorn broker_app.main:app --host 0.0.0.0 --port 7000"]
           ports:
             - name: http
               containerPort: 7000

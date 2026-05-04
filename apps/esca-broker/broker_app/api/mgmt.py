@@ -177,11 +177,11 @@ async def delete_project(
     
     for pointer in pointers:
         try:
-            if pointer.tier == "redis":
+            if pointer.tier == "redis" and redis:
                 await redis.delete_payload(pointer.physical_location)
-            elif pointer.tier == "mongo":
+            elif pointer.tier == "mongo" and mongo:
                 await mongo.delete_payload(pointer.physical_location)
-            elif pointer.tier == "s3":
+            elif pointer.tier == "s3" and s3:
                 await s3.delete_payload(pointer.physical_location)
         except Exception as e:
             print(f"Warning: Failed to delete physical payload {pointer.physical_location} from {pointer.tier}: {e}")
@@ -343,23 +343,34 @@ async def get_health(
     except Exception: pass
     
     try:
-        if await redis.ping():
-            health["redis"] = "up"
+        if redis:
+            if await redis.ping():
+                health["redis"] = "up"
+        else:
+            health["redis"] = "disabled"
     except Exception: pass
     
     try:
-        if await mongo.ping():
-            health["mongo"] = "up"
+        if mongo:
+            if await mongo.ping():
+                health["mongo"] = "up"
+        else:
+            health["mongo"] = "disabled"
     except Exception: pass
     
     try:
-        if await s3.ping():
-            health["s3"] = "up"
+        if s3:
+            if await s3.ping():
+                health["s3"] = "up"
+        else:
+            health["s3"] = "disabled"
     except Exception: pass
 
-    if all(v == "up" for k, v in health.items() if k != "status"):
+    # Only check statuses for enabled components
+    active_statuses = [v for k, v in health.items() if k != "status" and v != "disabled"]
+    if all(v == "up" for v in active_statuses):
         health["status"] = "healthy"
-    elif any(v == "up" for k, v in health.items() if k != "status"):
+    elif any(v == "up" for v in active_statuses):
         health["status"] = "degraded"
         
     return health
@@ -451,9 +462,9 @@ async def delete_pointer(
     await require_project_role(ProjectRole.DEVELOPER)(pointer.project_id, user, db)
     
     try:
-        if pointer.tier == "redis": await redis.delete_payload(pointer.physical_location)
-        elif pointer.tier == "mongo": await mongo.delete_payload(pointer.physical_location)
-        elif pointer.tier == "s3": await s3.delete_payload(pointer.physical_location)
+        if pointer.tier == "redis" and redis: await redis.delete_payload(pointer.physical_location)
+        elif pointer.tier == "mongo" and mongo: await mongo.delete_payload(pointer.physical_location)
+        elif pointer.tier == "s3" and s3: await s3.delete_payload(pointer.physical_location)
     except Exception as e:
         print(f"Cleanup warning: {e}")
 
@@ -484,11 +495,11 @@ async def run_data_purge(db, redis, mongo, s3):
         
         for pointer in expired_pointers:
             try:
-                if pointer.tier == "redis":
+                if pointer.tier == "redis" and redis:
                     await redis.delete_payload(pointer.physical_location)
-                elif pointer.tier == "mongo":
+                elif pointer.tier == "mongo" and mongo:
                     await mongo.delete_payload(pointer.physical_location)
-                elif pointer.tier == "s3":
+                elif pointer.tier == "s3" and s3:
                     await s3.delete_payload(pointer.physical_location)
             except Exception as e:
                 print(f"Batch cleanup warning: Failed to delete physical payload {pointer.physical_location}: {e}")

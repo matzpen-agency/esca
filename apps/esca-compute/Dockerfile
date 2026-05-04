@@ -5,6 +5,11 @@ WORKDIR /app
 # Install uv
 RUN pip install uv
 
+# Set up a writable home and cache directory for OpenShift/K8s random UIDs
+ENV HOME=/tmp
+ENV UV_CACHE_DIR=/tmp/.uv-cache
+ENV UV_PYTHON_INSTALL_DIR=/tmp/.uv-python
+
 # Copy the entire workspace
 COPY . .
 
@@ -15,4 +20,4 @@ WORKDIR /app/apps/esca-compute
 
 EXPOSE 7001
 
-CMD ["uv", "run", "uvicorn", "compute_app.main:app", "--host", "0.0.0.0", "--port", "7001"]
+CMD ["uv", "run", "--no-sync", "uvicorn", "compute_app.main:app", "--host", "0.0.0.0", "--port", "7001"]

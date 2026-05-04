@@ -3,7 +3,39 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ include "esca.fullname" . }}-compute
-...
+  labels:
+    {{- include "esca.labels" . | nindent 4 }}
+    app.kubernetes.io/component: compute
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "esca.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: compute
+  template:
+    metadata:
+      labels:
+        {{- include "esca.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: compute
+    spec:
+      serviceAccountName: {{ include "esca.fullname" . }}-compute
+      containers:
+        - name: compute
+          image: "{{ .Values.images.compute.repository }}:{{ .Values.images.compute.tag }}"
+          imagePullPolicy: {{ .Values.images.compute.pullPolicy }}
+          command: ["sh", "-c", "uv run --no-sync uvicorn compute_app.main:app --host 0.0.0.0 --port 7001"]
+          ports:
+            - name: http
+              containerPort: 7001
+              protocol: TCP
+          env:
+            - name: BROKER_URL
+              value: {{ printf "http://%s-broker:%d" (include "esca.fullname" .) (int .Values.services.broker.port) | quote }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "esca.fullname" . }}-config
+            - secretRef:
+                name: {{ include "esca.fullname" . }}-secrets
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
 {{- end }}
