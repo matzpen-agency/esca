@@ -3,7 +3,8 @@ from broker_app.config import settings
 
 oauth = OAuth()
 
-if settings.ENABLE_KEYCLOAK:
+if settings.keycloak_configured:
+    print("Registering Keycloak SSO provider")
     oauth.register(
         name='keycloak',
         client_id=settings.KEYCLOAK_CLIENT_ID,
@@ -14,8 +15,11 @@ if settings.ENABLE_KEYCLOAK:
             'timeout': 30.0,
         }
     )
+else:
+    print(f"Keycloak SSO provider NOT registered. Enabled: {settings.ENABLE_KEYCLOAK}, URL: {settings.KEYCLOAK_URL is not None}, ID: {settings.KEYCLOAK_CLIENT_ID is not None}")
 
-if settings.ENABLE_GOOGLE:
+if settings.google_configured:
+    print("Registering Google SSO provider")
     oauth.register(
         name='google',
         client_id=settings.GOOGLE_CLIENT_ID,
@@ -25,3 +29,5 @@ if settings.ENABLE_GOOGLE:
             'scope': 'openid email profile',
         }
     )
+else:
+    print(f"Google SSO provider NOT registered. Enabled: {settings.ENABLE_GOOGLE}, ID: {settings.GOOGLE_CLIENT_ID is not None}")

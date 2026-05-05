@@ -7,8 +7,11 @@ metadata:
 data:
   DATABASE_URL: {{ .Values.externalStorage.postgres.url | quote }}
   REDIS_URL: {{ .Values.externalStorage.redis.url | quote }}
+  REDIS_VERIFY_SSL: {{ .Values.externalStorage.redis.verifySsl | quote }}
+  REDIS_KEY_PREFIX: {{ .Values.externalStorage.redis.keyPrefix | quote }}
   MONGO_URL: {{ .Values.externalStorage.mongodb.url | quote }}
   S3_ENDPOINT_URL: {{ .Values.externalStorage.s3.endpointUrl | quote }}
+  S3_VERIFY_SSL: {{ .Values.externalStorage.s3.verifySsl | quote }}
   AWS_REGION: {{ .Values.externalStorage.s3.region | quote }}
   S3_BUCKET_NAME: {{ .Values.externalStorage.s3.bucketName | quote }}
   FRONTEND_URL: {{ printf "http://%s" .Values.services.console.route.host | quote }}
@@ -19,3 +22,6 @@ data:
   UV_CACHE_DIR: "/tmp/.uv-cache"
   UV_PYTHON_INSTALL_DIR: "/tmp/.uv-python"
   HOME: "/tmp"
+  {{- if .Values.tls.caCert.enabled }}
+  CA_CERT_PATH: "/etc/ssl/certs/esca-ca.crt"
+  {{- end }}

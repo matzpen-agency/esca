@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     
     MONGO_URL: Optional[str] = None
     S3_ENDPOINT_URL: Optional[str] = None
+    S3_VERIFY_SSL: bool = True
     AWS_ACCESS_KEY_ID: str = "minioadmin"
     AWS_SECRET_ACCESS_KEY: str = "minioadmin"
     
@@ -42,5 +43,23 @@ class Settings(BaseSettings):
     GOOGLE_CONF_URL: str = "https://accounts.google.com/.well-known/openid-configuration"
     
     FRONTEND_URL: str = "http://localhost:5173"
+
+    @property
+    def keycloak_configured(self) -> bool:
+        return all([
+            self.ENABLE_KEYCLOAK,
+            self.KEYCLOAK_URL,
+            self.KEYCLOAK_CLIENT_ID,
+            self.KEYCLOAK_CLIENT_SECRET
+        ])
+
+    @property
+    def google_configured(self) -> bool:
+        return all([
+            self.ENABLE_GOOGLE,
+            self.GOOGLE_CLIENT_ID,
+            self.GOOGLE_CLIENT_SECRET,
+            self.GOOGLE_CONF_URL
+        ])
 
 settings = Settings()

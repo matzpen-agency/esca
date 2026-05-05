@@ -227,3 +227,14 @@ export function useUpdateUser() {
     },
   })
 }
+
+export function useAuthConfig() {
+  return useQuery({
+    queryKey: ['auth-config'],
+    queryFn: async () => {
+      const response = await fetch(`${API_URL}/auth/config`)
+      if (!response.ok) throw new Error('Failed to fetch auth config')
+      return response.json() as Promise<{ methods: { id: string; name: string; icon: string }[] }>
+    },
+  })
+}

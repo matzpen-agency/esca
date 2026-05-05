@@ -6,18 +6,21 @@ import os
 import re
 
 class S3Client:
-    def __init__(self, endpoint_url: str, aws_access_key_id: str, aws_secret_access_key: str, region_name: str = "us-east-1", bucket: str = "esca-tier3", ca_cert_path: Optional[str] = None):
+    def __init__(self, endpoint_url: str, aws_access_key_id: str, aws_secret_access_key: str, region_name: str = "us-east-1", bucket: str = "esca-tier3", ca_cert_path: Optional[str] = None, verify_ssl: bool = True):
         self.endpoint_url = endpoint_url
         self.aws_access_key_id = aws_access_key_id
         self.aws_secret_access_key = aws_secret_access_key
         self.region_name = region_name
         self.bucket = bucket
         self.ca_cert_path = ca_cert_path
+        self.verify_ssl = verify_ssl
         self.session = aiobotocore.session.get_session()
 
     def _get_client(self):
         kwargs = {}
-        if self.ca_cert_path:
+        if not self.verify_ssl:
+            kwargs['verify'] = False
+        elif self.ca_cert_path:
             kwargs['verify'] = self.ca_cert_path
             
         return self.session.create_client(

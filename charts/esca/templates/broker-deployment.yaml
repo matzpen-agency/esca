@@ -26,6 +26,13 @@ spec:
                 name: {{ include "esca.fullname" . }}-config
             - secretRef:
                 name: {{ include "esca.fullname" . }}-secrets
+          {{- if .Values.tls.caCert.enabled }}
+          volumeMounts:
+            - name: ca-cert
+              mountPath: /etc/ssl/certs/esca-ca.crt
+              subPath: {{ .Values.tls.caCert.key | default "ca.crt" }}
+              readOnly: true
+          {{- end }}
       containers:
         - name: broker
           image: "{{ .Values.images.broker.repository }}:{{ .Values.images.broker.tag }}"
@@ -40,5 +47,18 @@ spec:
                 name: {{ include "esca.fullname" . }}-config
             - secretRef:
                 name: {{ include "esca.fullname" . }}-secrets
+          {{- if .Values.tls.caCert.enabled }}
+          volumeMounts:
+            - name: ca-cert
+              mountPath: /etc/ssl/certs/esca-ca.crt
+              subPath: {{ .Values.tls.caCert.key | default "ca.crt" }}
+              readOnly: true
+          {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        {{- if .Values.tls.caCert.enabled }}
+        - name: ca-cert
+          secret:
+            secretName: {{ .Values.tls.caCert.existingSecret | default (printf "%s-ca-cert" (include "esca.fullname" .)) }}
+        {{- end }}

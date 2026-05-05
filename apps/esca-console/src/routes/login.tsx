@@ -1,7 +1,8 @@
 import { createFileRoute, Outlet, useLocation } from '@tanstack/react-router'
-import { LayoutDashboard } from 'lucide-react'
+import { LayoutDashboard, Loader2 } from 'lucide-react'
 import { DeepOceanBackground } from '../components/DeepOceanBackground'
 import { EscaCursor } from '../components/EscaCursor'
+import { useAuthConfig } from '../api/queries'
 
 export const Route = createFileRoute('/login')({
   component: Login,
@@ -9,6 +10,8 @@ export const Route = createFileRoute('/login')({
 
 function Login() {
   const { pathname } = useLocation()
+  const { data: authConfig, isLoading } = useAuthConfig()
+
   const handleLogin = (provider: string) => {
     window.location.href = `/api/login/${provider}`
   }
@@ -32,21 +35,35 @@ function Login() {
         </div>
 
         <div className="space-y-4">
-          <button
-            onClick={() => handleLogin('google')}
-            className="w-full flex items-center justify-center gap-3 bg-white text-black px-6 py-3 rounded-md font-bold hover:bg-gray-100 transition-all shadow-lg active:scale-95"
-          >
-            <img src="https://www.google.com/favicon.ico" className="w-5 h-5" alt="Google" />
-            Sign in with Google
-          </button>
-
-          <button
-            onClick={() => handleLogin('keycloak')}
-            className="w-full flex items-center justify-center gap-3 bg-bio-cyan text-abyss-900 px-6 py-3 rounded-md font-bold hover:scale-105 transition-all glow-bio active:scale-95"
-          >
-            <LayoutDashboard size={20} />
-            Sign in with Keycloak
-          </button>
+          {isLoading ? (
+            <div className="flex flex-col items-center justify-center py-8 space-y-4">
+              <Loader2 className="w-8 h-8 animate-spin text-bio-cyan" />
+              <p className="text-sm text-text-muted">Loading authentication methods...</p>
+            </div>
+          ) : authConfig?.methods && authConfig.methods.length > 0 ? (
+            authConfig.methods.map((method) => (
+              <button
+                key={method.id}
+                onClick={() => handleLogin(method.id)}
+                className={`w-full flex items-center justify-center gap-3 px-6 py-3 rounded-md font-bold transition-all shadow-lg active:scale-95 ${
+                  method.id === 'google' 
+                    ? 'bg-white text-black hover:bg-gray-100' 
+                    : 'bg-bio-cyan text-abyss-900 hover:scale-105 glow-bio'
+                }`}
+              >
+                {method.icon.startsWith('http') ? (
+                  <img src={method.icon} className="w-5 h-5" alt={method.name} />
+                ) : (
+                  <LayoutDashboard size={20} />
+                )}
+                Sign in with {method.name}
+              </button>
+            ))
+          ) : (
+            <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-md text-red-400 text-sm">
+              No authentication methods are currently enabled. Please contact your administrator.
+            </div>
+          )}
         </div>
 
         <p className="text-xs text-text-muted/60">

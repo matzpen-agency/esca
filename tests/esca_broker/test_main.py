@@ -37,3 +37,28 @@ async def test_lifespan():
             
         mock_redis.close.assert_called_once()
         mock_mongo.close.assert_called_once()
+        
+@pytest.mark.asyncio
+async def test_auth_config():
+    from broker_app.main import app
+    from httpx import AsyncClient, ASGITransport
+    
+    # Mock settings
+    with patch("broker_app.main.settings") as mock_settings:
+        mock_settings.google_configured = True
+        mock_settings.keycloak_configured = False
+        
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            response = await ac.get("/auth/config")
+            assert response.status_code == 200
+            data = response.json()
+            assert len(data["methods"]) == 1
+            assert data["methods"][0]["id"] == "google"
+            
+        mock_settings.google_configured = True
+        mock_settings.keycloak_configured = True
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            response = await ac.get("/auth/config")
+            assert response.status_code == 200
+            data = response.json()
+            assert len(data["methods"]) == 2

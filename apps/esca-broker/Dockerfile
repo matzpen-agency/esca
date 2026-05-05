@@ -14,7 +14,9 @@ ENV UV_PYTHON_INSTALL_DIR=/tmp/.uv-python
 COPY . .
 
 # Sync the specific package
-RUN uv sync --package esca-broker
+RUN uv sync --package esca-broker && \
+    chmod -R 777 /tmp/.uv-cache && \
+    (chmod -R 777 /tmp/.uv-python || true)
 
 WORKDIR /app/apps/esca-broker
 

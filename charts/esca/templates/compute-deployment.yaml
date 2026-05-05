@@ -28,14 +28,23 @@ spec:
             - name: http
               containerPort: 7001
               protocol: TCP
-          env:
-            - name: BROKER_URL
-              value: {{ printf "http://%s-broker:%d" (include "esca.fullname" .) (int .Values.services.broker.port) | quote }}
           envFrom:
             - configMapRef:
                 name: {{ include "esca.fullname" . }}-config
             - secretRef:
                 name: {{ include "esca.fullname" . }}-secrets
+          {{- if .Values.tls.caCert.enabled }}
+          volumeMounts:
+            - name: ca-cert
+              mountPath: /etc/ssl/certs/esca-ca.crt
+              subPath: {{ .Values.tls.caCert.key | default "ca.crt" }}
+              readOnly: true
+          {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-{{- end }}
+      volumes:
+        {{- if .Values.tls.caCert.enabled }}
+        - name: ca-cert
+          secret:
+            secretName: {{ .Values.tls.caCert.existingSecret | default (printf "%s-ca-cert" (include "esca.fullname" .)) }}
+        {{- end }}

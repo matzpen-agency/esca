@@ -26,6 +26,8 @@ externalStorage:
     url: "postgresql+asyncpg://postgres:postgres@postgres:5432/esca"
   redis:
     url: "redis://redis:6379/0"
+    verifySsl: true
+    keyPrefix: "esca"
   mongodb:
     url: "mongodb://mongodb:27017"
   s3:
@@ -34,6 +36,21 @@ externalStorage:
     secretAccessKey: "minioadmin"
     region: "us-east-1"
     bucketName: "esca-data"
+    verifySsl: true
+
+# TLS Settings
+tls:
+  caCert:
+    enabled: false
+    # Optional: name of an existing secret containing the CA cert
+    # existingSecret: "esca-ca-cert"
+    # Optional: name of the key in the secret
+    # key: "ca.crt"
+    # If existingSecret is not provided, you can provide the cert content here
+    # cert: |
+    #   -----BEGIN CERTIFICATE-----
+    #   ...
+    #   -----END CERTIFICATE-----
 
 # Auth Settings
 auth:

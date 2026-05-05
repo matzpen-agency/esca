@@ -50,7 +50,8 @@ async def lifespan(app: FastAPI):
             endpoint_url=settings.S3_ENDPOINT_URL,
             aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
             aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
-            ca_cert_path=settings.CA_CERT_PATH
+            ca_cert_path=settings.CA_CERT_PATH,
+            verify_ssl=settings.S3_VERIFY_SSL
         )
         await app.state.s3.ensure_bucket()
     
@@ -105,6 +106,23 @@ app.add_middleware(SessionMiddleware, secret_key=settings.JWT_SECRET)
 app.include_router(router, prefix="/esca")
 app.include_router(mgmt_router, prefix="/mgmt")
 app.include_router(users_router, prefix="/users")
+
+@app.get("/auth/config")
+async def get_auth_config():
+    methods = []
+    if settings.google_configured:
+        methods.append({
+            "id": "google",
+            "name": "Google",
+            "icon": "https://www.google.com/favicon.ico"
+        })
+    if settings.keycloak_configured:
+        methods.append({
+            "id": "keycloak",
+            "name": "Keycloak",
+            "icon": "keycloak" # Special case for frontend to use a Lucide icon
+        })
+    return {"methods": methods}
 
 @app.get("/login/{provider}")
 async def login(provider: str, request: Request):
