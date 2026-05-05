@@ -6,6 +6,7 @@ metadata:
     {{- include "esca.labels" . | nindent 4 }}
 data:
   DATABASE_URL: {{ .Values.externalStorage.postgres.url | quote }}
+  POSTGRES_SSL_MODE: {{ .Values.externalStorage.postgres.sslMode | quote }}
   REDIS_URL: {{ .Values.externalStorage.redis.url | quote }}
   REDIS_VERIFY_SSL: {{ .Values.externalStorage.redis.verifySsl | quote }}
   REDIS_KEY_PREFIX: {{ .Values.externalStorage.redis.keyPrefix | quote }}

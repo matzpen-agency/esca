@@ -21,6 +21,7 @@ from sqlmodel import select
 from starlette.requests import Request
 from starlette.middleware.sessions import SessionMiddleware
 from fastapi.responses import RedirectResponse
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -102,6 +103,7 @@ app.add_middleware(
 
 
 app.add_middleware(SessionMiddleware, secret_key=settings.JWT_SECRET)
+app.add_middleware(ProxyHeadersMiddleware, trusted_hosts="*")
 
 app.include_router(router, prefix="/esca")
 app.include_router(mgmt_router, prefix="/mgmt")
@@ -132,7 +134,12 @@ async def login(provider: str, request: Request):
     
     # Use FRONTEND_URL to ensure the redirect URI matches what's registered in the provider
     # and handles the /api proxy prefix correctly.
-    redirect_uri = f"{settings.FRONTEND_URL}/api/auth/callback/{provider}"
+    # Allow explicit override via SSO_REDIRECT_URI
+    if settings.SSO_REDIRECT_URI:
+        redirect_uri = settings.SSO_REDIRECT_URI.replace("{provider}", provider)
+    else:
+        redirect_uri = f"{settings.FRONTEND_URL}/api/auth/callback/{provider}"
+        
     return await client.authorize_redirect(request, redirect_uri)
 
 @app.get("/auth/callback/{provider}")

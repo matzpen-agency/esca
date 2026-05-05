@@ -7,13 +7,16 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
 
+import os
+import ssl
+from logging.config import fileConfig
+
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
-import os
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
@@ -21,6 +24,32 @@ if config.config_file_name is not None:
 db_url = os.getenv("DATABASE_URL")
 if db_url:
     config.set_main_option("sqlalchemy.url", db_url)
+
+def get_pg_ssl_config():
+    mode = os.getenv("POSTGRES_SSL_MODE", "prefer")
+    if mode == "disable":
+        return False
+    if mode in ["allow", "prefer", "require"]:
+        return mode
+    
+    ca_cert_path = os.getenv("CA_CERT_PATH")
+    pg_tls_cert = os.getenv("PG_TLS_CERT_FILE")
+    pg_tls_key = os.getenv("PG_TLS_KEY_FILE")
+
+    # For verify-ca and verify-full, or if explicit certs are provided, use SSLContext
+    if mode in ["verify-ca", "verify-full"] or pg_tls_cert:
+        ssl_context = ssl.create_default_context(cafile=ca_cert_path)
+        if mode == "verify-ca":
+            ssl_context.check_hostname = False
+        
+        if pg_tls_cert and pg_tls_key:
+            ssl_context.load_cert_chain(
+                certfile=pg_tls_cert, 
+                keyfile=pg_tls_key
+            )
+        return ssl_context
+    
+    return mode
 
 # add your model's MetaData object here
 # for 'autogenerate' support
@@ -75,6 +104,7 @@ async def run_async_migrations() -> None:
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args={"ssl": get_pg_ssl_config()}
     )
 
     async with connectable.connect() as connection:

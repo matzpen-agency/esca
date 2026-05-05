@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     MONGO_TLS_CERT_KEY_FILE: Optional[str] = None
     PG_TLS_CERT_FILE: Optional[str] = None
     PG_TLS_KEY_FILE: Optional[str] = None
+    POSTGRES_SSL_MODE: str = "prefer"
     
     MIN_RETENTION_HOURS: int = 1
     MAX_RETENTION_HOURS: int = 168  # 7 days
@@ -36,6 +37,7 @@ class Settings(BaseSettings):
     KEYCLOAK_URL: Optional[str] = None
     KEYCLOAK_CLIENT_ID: Optional[str] = None
     KEYCLOAK_CLIENT_SECRET: Optional[str] = None
+    KEYCLOAK_VERIFY_SSL: bool = True
     
     ENABLE_GOOGLE: bool = False
     GOOGLE_CLIENT_ID: Optional[str] = None
@@ -43,6 +45,7 @@ class Settings(BaseSettings):
     GOOGLE_CONF_URL: str = "https://accounts.google.com/.well-known/openid-configuration"
     
     FRONTEND_URL: str = "http://localhost:5173"
+    SSO_REDIRECT_URI: Optional[str] = None
 
     @property
     def keycloak_configured(self) -> bool:

@@ -24,6 +24,7 @@ images:
 externalStorage:
   postgres:
     url: "postgresql+asyncpg://postgres:postgres@postgres:5432/esca"
+    sslMode: "prefer"
   redis:
     url: "redis://redis:6379/0"
     verifySsl: true

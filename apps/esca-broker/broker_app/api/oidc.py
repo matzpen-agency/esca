@@ -13,6 +13,7 @@ if settings.keycloak_configured:
         client_kwargs={
             'scope': 'openid email profile',
             'timeout': 30.0,
+            'verify': settings.CA_CERT_PATH if settings.CA_CERT_PATH and settings.KEYCLOAK_VERIFY_SSL else settings.KEYCLOAK_VERIFY_SSL
         }
     )
 else:

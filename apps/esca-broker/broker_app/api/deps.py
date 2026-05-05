@@ -5,14 +5,29 @@ import ssl
 
 engine_kwargs = {"echo": False}
 
-if settings.CA_CERT_PATH or settings.PG_TLS_CERT_FILE:
-    ssl_context = ssl.create_default_context(cafile=settings.CA_CERT_PATH)
-    if settings.PG_TLS_CERT_FILE and settings.PG_TLS_KEY_FILE:
-        ssl_context.load_cert_chain(
-            certfile=settings.PG_TLS_CERT_FILE, 
-            keyfile=settings.PG_TLS_KEY_FILE
-        )
-    engine_kwargs["connect_args"] = {"ssl": ssl_context}
+def get_pg_ssl_config():
+    mode = settings.POSTGRES_SSL_MODE
+    if mode == "disable":
+        return False
+    if mode in ["allow", "prefer", "require"]:
+        return mode
+    
+    # For verify-ca and verify-full, or if explicit certs are provided, use SSLContext
+    if mode in ["verify-ca", "verify-full"] or settings.PG_TLS_CERT_FILE:
+        ssl_context = ssl.create_default_context(cafile=settings.CA_CERT_PATH)
+        if mode == "verify-ca":
+            ssl_context.check_hostname = False
+        
+        if settings.PG_TLS_CERT_FILE and settings.PG_TLS_KEY_FILE:
+            ssl_context.load_cert_chain(
+                certfile=settings.PG_TLS_CERT_FILE, 
+                keyfile=settings.PG_TLS_KEY_FILE
+            )
+        return ssl_context
+    
+    return mode
+
+engine_kwargs["connect_args"] = {"ssl": get_pg_ssl_config()}
 
 engine = create_async_engine(settings.DATABASE_URL, **engine_kwargs)
 
