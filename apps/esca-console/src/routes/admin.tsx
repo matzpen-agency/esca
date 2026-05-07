@@ -23,13 +23,7 @@ function AdminPage() {
   const { data: stats, isLoading: statsLoading } = useStats()
   const { data: health, isLoading: healthLoading } = useHealth()
 
-  if (statsLoading || healthLoading) {
-    return (
-      <div className="flex justify-center py-20">
-        <div className="w-8 h-8 border-2 border-bio-cyan border-t-transparent rounded-full animate-spin"></div>
-      </div>
-    )
-  }
+  // No top-level loading check - each component handles its own state
 
 
   return (
@@ -43,27 +37,31 @@ function AdminPage() {
       <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
         <MetricCard 
           title="Total Projects" 
-          value={stats?.total_projects || 0} 
+          value={stats?.total_projects} 
+          isLoading={statsLoading}
           icon={<Database size={20} />} 
           color="text-bio-cyan"
         />
         <MetricCard 
           title="Active API Keys" 
-          value={stats?.total_keys || 0} 
+          value={stats?.total_keys} 
+          isLoading={statsLoading}
           icon={<Key size={20} />} 
           color="text-esca-glow"
         />
         <MetricCard 
           title="Total Storage" 
-          value={formatBytes(stats?.total_storage_bytes || 0)} 
+          value={stats ? formatBytes(stats.total_storage_bytes) : undefined} 
+          isLoading={statsLoading}
           icon={<HardDrive size={20} />} 
           color="text-bio-cyan"
         />
         <MetricCard 
           title="System Status" 
-          value={health?.status?.toUpperCase() || 'UNKNOWN'} 
+          value={health?.status?.toUpperCase()} 
+          isLoading={healthLoading}
           icon={<Activity size={20} />} 
-          color={health?.status === 'healthy' ? 'text-bio-cyan' : 'text-esca-glow'}
+          color={health?.status === 'healthy' ? 'text-bio-cyan' : health?.status === 'degraded' ? 'text-orange-400' : 'text-esca-glow'}
         />
       </div>
 
@@ -79,27 +77,35 @@ function AdminPage() {
             </div>
             
             <div className="space-y-4">
-              {stats?.projects_by_usage.map((p) => {
-                const percentage = stats.total_storage_bytes > 0 
-                  ? (p.storage_bytes / stats.total_storage_bytes) * 100 
-                  : 0
-                return (
-                  <div key={p.id} className="space-y-2">
-                    <div className="flex justify-between text-sm">
-                      <span className="font-medium">{p.name}</span>
-                      <span className="text-text-muted font-mono">{formatBytes(p.storage_bytes)}</span>
-                    </div>
-                    <div className="h-2 bg-abyss-900 rounded-full overflow-hidden border border-trench-border">
-                      <div 
-                        className="h-full bg-bio-cyan glow-bio rounded-full transition-all duration-1000" 
-                        style={{ width: `${percentage}%` }}
-                      />
-                    </div>
-                  </div>
-                )
-              })}
-              {stats?.projects_by_usage.length === 0 && (
-                <p className="text-center py-10 text-text-muted">No data available.</p>
+              {statsLoading ? (
+                <div className="space-y-4">
+                  {[1, 2, 3].map(i => <div key={i} className="h-12 bg-abyss-900/50 animate-pulse rounded border border-trench-border/50" />)}
+                </div>
+              ) : (
+                <>
+                  {stats?.projects_by_usage.map((p) => {
+                    const percentage = stats.total_storage_bytes > 0 
+                      ? (p.storage_bytes / stats.total_storage_bytes) * 100 
+                      : 0
+                    return (
+                      <div key={p.id} className="space-y-2">
+                        <div className="flex justify-between text-sm">
+                          <span className="font-medium">{p.name}</span>
+                          <span className="text-text-muted font-mono">{formatBytes(p.storage_bytes)}</span>
+                        </div>
+                        <div className="h-2 bg-abyss-900 rounded-full overflow-hidden border border-trench-border">
+                          <div 
+                            className="h-full bg-bio-cyan glow-bio rounded-full transition-all duration-1000" 
+                            style={{ width: `${percentage}%` }}
+                          />
+                        </div>
+                      </div>
+                    )
+                  })}
+                  {stats?.projects_by_usage.length === 0 && (
+                    <p className="text-center py-10 text-text-muted">No data available.</p>
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -113,10 +119,10 @@ function AdminPage() {
               Service Pings
             </h3>
             <div className="space-y-4">
-              <HealthItem label="PostgreSQL" status={health?.postgres} />
-              <HealthItem label="Redis Fabric" status={health?.redis} />
-              <HealthItem label="MongoDB" status={health?.mongo} />
-              <HealthItem label="S3 Object Store" status={health?.s3} />
+              <HealthItem label="PostgreSQL" status={healthLoading ? 'loading' : health?.postgres} error={health?.postgres_error} />
+              <HealthItem label="Redis" status={healthLoading ? 'loading' : health?.redis} error={health?.redis_error} />
+              <HealthItem label="MongoDB" status={healthLoading ? 'loading' : health?.mongo} error={health?.mongo_error} />
+              <HealthItem label="S3 Object Store" status={healthLoading ? 'loading' : health?.s3} error={health?.s3_error} />
             </div>
           </div>
           
@@ -126,12 +132,18 @@ function AdminPage() {
               Tier Distribution
             </h3>
             <div className="space-y-3">
-              {Object.entries(stats?.tier_distribution || {}).map(([tier, size]) => (
-                <div key={tier} className="flex items-center justify-between">
-                  <span className="text-sm uppercase tracking-wider text-text-muted">{tier}</span>
-                  <span className="text-sm font-mono">{formatBytes(size as number)}</span>
+              {statsLoading ? (
+                <div className="space-y-3">
+                  {[1, 2, 3].map(i => <div key={i} className="h-8 bg-abyss-900/50 animate-pulse rounded border border-trench-border/30" />)}
                 </div>
-              ))}
+              ) : (
+                Object.entries(stats?.tier_distribution || {}).map(([tier, size]) => (
+                  <div key={tier} className="flex items-center justify-between">
+                    <span className="text-sm uppercase tracking-wider text-text-muted">{tier}</span>
+                    <span className="text-sm font-mono">{formatBytes(size as number)}</span>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>
@@ -393,26 +405,44 @@ function ProjectManagement() {
   )
 }
 
-function MetricCard({ title, value, icon, color }: { title: string, value: string | number, icon: React.ReactNode, color: string }) {
+function MetricCard({ title, value, icon, color, isLoading }: { title: string, value?: string | number, icon: React.ReactNode, color: string, isLoading?: boolean }) {
   return (
     <div className="bg-abyss-800 border border-trench-border rounded-md p-6 relative overflow-hidden group hover:border-bio-cyan/30 transition-all">
       <div className={`absolute top-0 right-0 p-3 opacity-10 group-hover:opacity-20 transition-all ${color}`}>
         {icon}
       </div>
       <p className="text-sm font-medium text-text-muted mb-2 uppercase tracking-widest">{title}</p>
-      <p className="text-2xl font-bold text-text-primary">{value}</p>
+      {isLoading ? (
+        <div className="h-8 w-24 bg-abyss-900 animate-pulse rounded border border-trench-border/50" />
+      ) : (
+        <p className="text-2xl font-bold text-text-primary">{value ?? '---'}</p>
+      )}
     </div>
   )
 }
 
-function HealthItem({ label, status }: { label: string, status?: string }) {
+function HealthItem({ label, status, error }: { label: string, status?: string, error?: string | null }) {
+  if (status === 'loading') {
+    return (
+      <div className="flex items-center justify-between p-3 bg-abyss-900/50 border border-trench-border rounded-md animate-pulse">
+        <span className="text-sm font-medium text-text-muted">{label}</span>
+        <div className="w-20 h-4 bg-abyss-800 rounded"></div>
+      </div>
+    )
+  }
+
   const isUp = status === 'up'
+  const isDisabled = status === 'disabled'
+  
   return (
-    <div className="flex items-center justify-between p-3 bg-abyss-900/50 border border-trench-border rounded-md">
+    <div 
+      className={`flex items-center justify-between p-3 bg-abyss-900/50 border border-trench-border rounded-md transition-all ${isDisabled ? 'opacity-50 grayscale' : ''} ${!isUp && !isDisabled ? 'hover:border-esca-glow/50 cursor-help' : ''}`}
+      title={!isUp && !isDisabled ? (error ? `Error: ${error}` : 'Error: Service is unreachable or failed ping') : undefined}
+    >
       <span className="text-sm font-medium">{label}</span>
-      <span className={`flex items-center gap-1.5 text-xs font-bold ${isUp ? 'text-bio-cyan' : 'text-esca-glow'}`}>
-        <span className={`w-2 h-2 rounded-full ${isUp ? 'bg-bio-cyan glow-bio' : 'bg-esca-glow glow-esca'} ${isUp ? '' : 'animate-pulse'}`}></span>
-        {isUp ? 'OPERATIONAL' : 'DOWN'}
+      <span className={`flex items-center gap-1.5 text-xs font-bold ${isUp ? 'text-bio-cyan' : isDisabled ? 'text-text-muted' : 'text-esca-glow'}`}>
+        <span className={`w-2 h-2 rounded-full ${isUp ? 'bg-bio-cyan glow-bio' : isDisabled ? 'bg-text-muted' : 'bg-esca-glow glow-esca'} ${isUp || isDisabled ? '' : 'animate-pulse'}`}></span>
+        {isUp ? 'OPERATIONAL' : isDisabled ? 'DISABLED' : 'DOWN'}
       </span>
     </div>
   )

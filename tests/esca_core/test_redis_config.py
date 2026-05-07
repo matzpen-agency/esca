@@ -5,6 +5,7 @@ from esca_core.storage.redis_client import RedisClient
 @pytest.mark.asyncio
 async def test_redis_client_init_config():
     url = "redis://localhost:6379"
+    expected_url = "rediss://localhost:6379"
     # Patch where it's used in the module
     with patch("esca_core.storage.redis_client.redis.ConnectionPool.from_url") as mock_from_url:
         RedisClient(
@@ -18,10 +19,9 @@ async def test_redis_client_init_config():
         
         mock_from_url.assert_called_once()
         args, kwargs = mock_from_url.call_args
-        assert args[0] == url
+        assert args[0] == expected_url
         assert kwargs["username"] == "user"
         assert kwargs["password"] == "pass"
-        assert kwargs["ssl"] is True
         assert kwargs["ssl_cert_reqs"] == "none"
 
 @pytest.mark.asyncio
@@ -58,8 +58,27 @@ async def test_redis_client_key_prefix():
             mock_redis.delete.assert_called_once_with("myapp:mykey")
 
 @pytest.mark.asyncio
-async def test_redis_client_ssl_ca_certs_default():
+async def test_redis_client_ssl_upgrade():
+    # Test that it upgrades redis:// to rediss:// when ssl=True
     url = "redis://localhost:6379"
+    with patch("esca_core.storage.redis_client.redis.ConnectionPool.from_url") as mock_from_url:
+        RedisClient(url=url, ssl=True)
+        args, _ = mock_from_url.call_args
+        assert args[0] == "rediss://localhost:6379"
+
+@pytest.mark.asyncio
+async def test_redis_client_no_ssl_on_plain_url():
+    # Test that SSL args are NOT passed if the URL is redis:// and ssl is False
+    url = "redis://localhost:6379"
+    with patch("esca_core.storage.redis_client.redis.ConnectionPool.from_url") as mock_from_url:
+        RedisClient(url=url, ssl_ca_certs="/path/to/ca.crt", ssl=False)
+        _, kwargs = mock_from_url.call_args
+        assert "ssl" not in kwargs
+        assert "ssl_ca_certs" not in kwargs
+
+@pytest.mark.asyncio
+async def test_redis_client_ssl_ca_certs_with_rediss():
+    url = "rediss://localhost:6379"
     with patch("esca_core.storage.redis_client.redis.ConnectionPool.from_url") as mock_from_url:
         RedisClient(
             url=url,

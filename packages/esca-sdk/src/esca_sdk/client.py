@@ -2,12 +2,13 @@ import httpx
 from typing import Union
 
 class EscaClient:
-    def __init__(self, api_key: str, base_url: str = "http://localhost:8000"):
+    def __init__(self, api_key: str, base_url: str = "http://localhost:8000", verify_ssl: bool = True):
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
         self.client = httpx.AsyncClient(
             base_url=self.base_url,
-            headers={"Authorization": f"Bearer {self.api_key}"}
+            headers={"Authorization": f"Bearer {self.api_key}"},
+            verify=verify_ssl
         )
         
     async def save_data(self, payload: bytes) -> dict:

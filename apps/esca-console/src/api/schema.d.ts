@@ -402,36 +402,60 @@ export interface paths {
         trace?: never;
     };
     "/users/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Me */
         get: operations["get_me_users_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
     "/users/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Users */
         get: operations["list_users_users_users_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
     };
-    "/users/projects/{project_id}/members": {
-        get: operations["list_project_members_users_projects__project_id__members_get"];
-        post: operations["add_project_member_users_projects__project_id__members_post"];
+    "/users/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update User */
+        patch: operations["update_user_users__user_id__patch"];
+        trace?: never;
     };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** UserRead */
-        UserRead: {
-            id: string;
-            email: string;
-            full_name: string | null;
-            is_admin: boolean;
-            provider: string;
-            created_at: string;
-        };
-        /** ProjectMemberRead */
-        ProjectMemberRead: {
-            user_id: string;
-            email: string;
-            full_name: string | null;
-            role: "manager" | "developer" | "guest";
-            added_at: string;
-        };
         /** ApiKey */
         ApiKey: {
             /**
@@ -528,6 +552,14 @@ export interface components {
             s3: string;
             /** Status */
             status: string;
+            /** Postgres Error */
+            postgres_error?: string | null;
+            /** Redis Error */
+            redis_error?: string | null;
+            /** Mongo Error */
+            mongo_error?: string | null;
+            /** S3 Error */
+            s3_error?: string | null;
         };
         /** Project */
         Project: {
@@ -612,6 +644,55 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
+        /** UserRead */
+        UserRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Email */
+            email: string;
+            /** Full Name */
+            full_name?: string | null;
+            /** Is Admin */
+            is_admin: boolean;
+            /** Provider */
+            provider: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** UserUpdate */
+        UserUpdate: {
+            /** Is Admin */
+            is_admin: boolean;
+        };
+        /** ProjectMemberRead */
+        ProjectMemberRead: {
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /** Email */
+            email: string;
+            /** Full Name */
+            full_name?: string | null;
+            role: components["schemas"]["ProjectRole"];
+            /**
+             * Added At
+             * Format: date-time
+             */
+            added_at: string;
+        };
+        /**
+         * ProjectRole
+         * @enum {string}
+         */
+        ProjectRole: "manager" | "developer" | "guest";
     };
     responses: never;
     parameters: never;
@@ -1435,68 +1516,67 @@ export interface operations {
         };
     };
     get_me_users_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
+            /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
                 content: {
-                    "application/json": {
-                        id: string;
-                        email: string;
-                        full_name: string | null;
-                        is_admin: boolean;
-                    };
+                    "application/json": components["schemas"]["UserRead"];
                 };
             };
         };
     };
     list_users_users_users_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
+            /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
                 content: {
-                    "application/json": {
-                        id: string;
-                        email: string;
-                        full_name: string | null;
-                        is_admin: boolean;
-                        provider: string;
-                        created_at: string;
-                    }[];
+                    "application/json": components["schemas"]["UserRead"][];
                 };
             };
         };
     };
-    list_project_members_users_projects__project_id__members_get: {
+    update_user_users__user_id__patch: {
         parameters: {
-            path: { project_id: string };
-        };
-        responses: {
-            200: {
-                content: {
-                    "application/json": {
-                        user_id: string;
-                        email: string;
-                        full_name: string | null;
-                        role: string;
-                    }[];
-                };
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
             };
-        };
-    };
-    add_project_member_users_projects__project_id__members_post: {
-        parameters: {
-            path: { project_id: string };
+            cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": {
-                    email: string;
-                    role: string;
-                };
+                "application/json": components["schemas"]["UserUpdate"];
             };
         };
         responses: {
+            /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["UserRead"];
                 };
             };
         };

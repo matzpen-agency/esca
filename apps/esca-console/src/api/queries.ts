@@ -215,7 +215,7 @@ export function useUpdateUser() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async ({ id, is_admin }: { id: string; is_admin: boolean }) => {
-      const { data, error } = await client.PATCH('/users/{user_id}' as any, {
+      const { data, error } = await client.PATCH('/users/{user_id}', {
         params: { path: { user_id: id } },
         body: { is_admin },
       })

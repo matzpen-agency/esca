@@ -13,6 +13,9 @@ from sqlalchemy import delete
 from datetime import datetime, timedelta, timezone
 from broker_app.config import settings
 from broker_app.api.auth import get_current_user, require_admin, require_project_role
+import logging
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -65,6 +68,10 @@ class HealthResponse(BaseModel):
     mongo: str
     s3: str
     status: str
+    postgres_error: str | None = None
+    redis_error: str | None = None
+    mongo_error: str | None = None
+    s3_error: str | None = None
 
 class CleanupResponse(BaseModel):
     status: str
@@ -334,40 +341,61 @@ async def get_health(
         "redis": "down",
         "mongo": "down",
         "s3": "down",
-        "status": "unhealthy"
+        "status": "unhealthy",
+        "postgres_error": None,
+        "redis_error": None,
+        "mongo_error": None,
+        "s3_error": None
     }
     
+    # Check Postgres
     try:
         await db.execute(select(1))
         health["postgres"] = "up"
-    except Exception: pass
+    except Exception as e:
+        health["postgres_error"] = str(e)
+    logger.info(f"Health Check: Postgres is {health['postgres']}" + (f" ({health['postgres_error']})" if health['postgres_error'] else ""))
     
+    # Check Redis
     try:
         if redis:
             if await redis.ping():
                 health["redis"] = "up"
+            else:
+                health["redis"] = "down"
         else:
             health["redis"] = "disabled"
-    except Exception: pass
+    except Exception as e:
+        health["redis"] = "down"
+        health["redis_error"] = str(e)
+    logger.info(f"Health Check: Redis is {health['redis']}" + (f" ({health['redis_error']})" if health['redis_error'] else ""))
     
+    # Check Mongo
     try:
         if mongo:
             if await mongo.ping():
                 health["mongo"] = "up"
         else:
             health["mongo"] = "disabled"
-    except Exception: pass
+    except Exception as e:
+        health["mongo"] = "down"
+        health["mongo_error"] = str(e)
+    logger.info(f"Health Check: MongoDB is {health['mongo']}" + (f" ({health['mongo_error']})" if health['mongo_error'] else ""))
     
+    # Check S3
     try:
         if s3:
             if await s3.ping():
                 health["s3"] = "up"
         else:
             health["s3"] = "disabled"
-    except Exception: pass
+    except Exception as e:
+        health["s3"] = "down"
+        health["s3_error"] = str(e)
+    logger.info(f"Health Check: S3 is {health['s3']}" + (f" ({health['s3_error']})" if health['s3_error'] else ""))
 
     # Only check statuses for enabled components
-    active_statuses = [v for k, v in health.items() if k != "status" and v != "disabled"]
+    active_statuses = [v for k, v in health.items() if k in ["postgres", "redis", "mongo", "s3"] and v != "disabled"]
     if all(v == "up" for v in active_statuses):
         health["status"] = "healthy"
     elif any(v == "up" for v in active_statuses):

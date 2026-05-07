@@ -9,6 +9,12 @@ WORKDIR /app
 # Enable corepack and use the pnpm version from package.json
 RUN corepack enable && corepack prepare pnpm@10.24.0 --activate
 
+# Increase network timeout and retries for pnpm to handle unstable connections
+RUN pnpm config set network-timeout 300000 && \
+    pnpm config set fetch-retries 5 && \
+    pnpm config set fetch-retry-mintimeout 20000 && \
+    pnpm config set fetch-retry-maxtimeout 120000
+
 # Copy the entire source code (necessary for full workspace context)
 COPY . .
 

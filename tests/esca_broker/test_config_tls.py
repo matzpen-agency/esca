@@ -7,6 +7,7 @@ def test_deps_ssl_context(monkeypatch):
     monkeypatch.setattr(broker_app.config.settings, "CA_CERT_PATH", "/path/to/ca.pem")
     monkeypatch.setattr(broker_app.config.settings, "PG_TLS_CERT_FILE", "/path/to/cert.pem")
     monkeypatch.setattr(broker_app.config.settings, "PG_TLS_KEY_FILE", "/path/to/key.pem")
+    monkeypatch.setattr(broker_app.config.settings, "POSTGRES_SSL_MODE", "verify-ca")
     
     with patch('sqlalchemy.ext.asyncio.create_async_engine') as mock_engine:
         with patch('ssl.create_default_context') as mock_ssl:
@@ -34,6 +35,7 @@ def test_oidc_keycloak_registration(monkeypatch):
     monkeypatch.setattr(broker_app.config.settings, "KEYCLOAK_URL", "http://keycloak.local")
     monkeypatch.setattr(broker_app.config.settings, "KEYCLOAK_CLIENT_ID", "test-client")
     monkeypatch.setattr(broker_app.config.settings, "KEYCLOAK_CLIENT_SECRET", "test-secret")
+    monkeypatch.setattr(broker_app.config.settings, "CA_CERT_PATH", "/path/to/ca.pem")
     
     with patch('authlib.integrations.starlette_client.OAuth.register') as mock_register:
         import sys
@@ -49,5 +51,6 @@ def test_oidc_keycloak_registration(monkeypatch):
             client_kwargs={
                 'scope': 'openid email profile',
                 'timeout': 30.0,
+                'verify': "/path/to/ca.pem"
             }
         )

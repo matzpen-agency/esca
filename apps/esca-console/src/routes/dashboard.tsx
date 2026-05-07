@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { Server, Database, Save, HardDrive, ArrowUpRight, Clock } from 'lucide-react'
-import { useStats, usePointers } from '../api/queries'
+import { useStats, usePointers, useHealth } from '../api/queries'
 import { useFormatBytes } from '../hooks/useFormatBytes'
 import { useMemo } from 'react'
 import { formatTimeAgo } from '../utils/date'
@@ -13,6 +13,7 @@ function Dashboard() {
   const { formatBytes } = useFormatBytes()
   const { data: stats, isLoading: statsLoading } = useStats()
   const { data: pointers, isLoading: pointersLoading } = usePointers(undefined, 10)
+  const { data: health, isLoading: healthLoading } = useHealth()
 
   const projectMap = useMemo(() => {
     const map: Record<string, string> = {}
@@ -22,15 +23,7 @@ function Dashboard() {
     return map
   }, [stats])
 
-  const isLoading = statsLoading || pointersLoading
-
-  if (isLoading) {
-    return (
-      <div className="flex justify-center py-20">
-        <div className="w-8 h-8 border-2 border-bio-cyan border-t-transparent rounded-full animate-spin"></div>
-      </div>
-    )
-  }
+  // No global loading check - components handle their own states
 
   const tierDistribution = stats?.tier_distribution || { redis: 0, mongo: 0, s3: 0 }
   const totalStorage = stats?.total_storage_bytes || 0
@@ -52,27 +45,31 @@ function Dashboard() {
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         <MetricCard
           title="Total Projects"
-          value={stats?.total_projects.toString() || '0'}
+          value={stats?.total_projects.toString()}
+          isLoading={statsLoading}
           change="Real-time"
           icon={<Database className="text-bio-cyan" size={20} />}
         />
         <MetricCard
           title="Active API Keys"
-          value={stats?.total_keys.toString() || '0'}
+          value={stats?.total_keys.toString()}
+          isLoading={statsLoading}
           change="Real-time"
           icon={<HardDrive className="text-esca-glow" size={20} />}
         />
         <MetricCard
           title="Total Storage"
-          value={formatBytes(totalStorage)}
+          value={stats ? formatBytes(totalStorage) : undefined}
+          isLoading={statsLoading}
           change="Aggregate"
           icon={<Save className="text-bio-cyan" size={20} />}
         />
         <MetricCard
           title="Compute Status"
-          value="Healthy"
-          change="Stable"
-          icon={<ActivityIcon className="text-esca-glow" size={20} />}
+          value={healthLoading ? undefined : (health?.status?.toUpperCase() || 'OFFLINE')}
+          isLoading={healthLoading}
+          change={health?.status === 'healthy' ? 'Stable' : 'Check Health'}
+          icon={<Server className={health?.status === 'healthy' ? 'text-bio-cyan' : 'text-esca-glow'} size={20} />}
         />
       </div>
 
@@ -87,18 +84,24 @@ function Dashboard() {
             <TierProgressBar
               label="Tier 1: Redis (High Speed)"
               percentage={getPercentage(tierDistribution.redis)}
+              status={health?.redis}
+              isLoading={healthLoading}
               colorClassName="bg-esca-glow"
               glowClassName="glow-esca"
             />
             <TierProgressBar
               label="Tier 2: MongoDB (Reef)"
               percentage={getPercentage(tierDistribution.mongo)}
+              status={health?.mongo}
+              isLoading={healthLoading}
               colorClassName="bg-bio-cyan"
               glowClassName="glow-bio"
             />
             <TierProgressBar
               label="Tier 3: MinIO / S3 (Abyss)"
               percentage={getPercentage(tierDistribution.s3)}
+              status={health?.s3}
+              isLoading={healthLoading}
               colorClassName="bg-trench-border"
             />
           </div>
@@ -106,15 +109,27 @@ function Dashboard() {
           <div className="mt-8 grid grid-cols-3 gap-4 pt-6 border-t border-trench-border">
             <div className="text-center">
               <p className="text-text-muted text-xs uppercase tracking-wider mb-1">In-Memory</p>
-              <p className="font-mono text-lg text-esca-glow">{formatBytes(tierDistribution.redis)}</p>
+              {statsLoading ? <div className="h-6 w-16 bg-abyss-900 animate-pulse mx-auto rounded" /> : (
+                <p className={`font-mono text-lg ${health?.redis === 'disabled' ? 'text-text-muted opacity-50' : 'text-esca-glow'}`}>
+                  {formatBytes(tierDistribution.redis)}
+                </p>
+              )}
             </div>
             <div className="text-center">
               <p className="text-text-muted text-xs uppercase tracking-wider mb-1">Document</p>
-              <p className="font-mono text-lg text-bio-cyan">{formatBytes(tierDistribution.mongo)}</p>
+              {statsLoading ? <div className="h-6 w-16 bg-abyss-900 animate-pulse mx-auto rounded" /> : (
+                <p className={`font-mono text-lg ${health?.mongo === 'disabled' ? 'text-text-muted opacity-50' : 'text-bio-cyan'}`}>
+                  {formatBytes(tierDistribution.mongo)}
+                </p>
+              )}
             </div>
             <div className="text-center">
               <p className="text-text-muted text-xs uppercase tracking-wider mb-1">Object</p>
-              <p className="font-mono text-lg text-text-primary">{formatBytes(tierDistribution.s3)}</p>
+              {statsLoading ? <div className="h-6 w-16 bg-abyss-900 animate-pulse mx-auto rounded" /> : (
+                <p className={`font-mono text-lg ${health?.s3 === 'disabled' ? 'text-text-muted opacity-50' : 'text-text-primary'}`}>
+                  {formatBytes(tierDistribution.s3)}
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -141,7 +156,7 @@ function Dashboard() {
                   formatBytes={formatBytes}
                 />
               ))
-            ) : !isLoading ? (
+            ) : !pointersLoading ? (
               <div className="h-full flex flex-col items-center justify-center text-center py-10 opacity-50">
                 <Clock size={32} className="mb-2 text-text-muted" />
                 <p className="text-sm">No activity recorded yet.</p>
@@ -158,7 +173,7 @@ function Dashboard() {
   )
 }
 
-function MetricCard({ title, value, change, icon }: { title: string; value: string; change: string; icon: React.ReactNode }) {
+function MetricCard({ title, value, change, icon, isLoading }: { title: string; value?: string; change: string; icon: React.ReactNode; isLoading?: boolean }) {
   return (
     <div className="bg-abyss-800 border border-trench-border rounded-md p-6 hover:bg-abyss-700 transition-all cursor-default group">
       <div className="flex items-center justify-between mb-4">
@@ -169,22 +184,42 @@ function MetricCard({ title, value, change, icon }: { title: string; value: stri
       </div>
       <div>
         <p className="text-sm font-medium text-text-muted mb-1">{title}</p>
-        <p className="text-2xl font-bold tracking-tight">{value}</p>
+        {isLoading ? (
+          <div className="h-8 w-24 bg-abyss-900 animate-pulse rounded border border-trench-border/50" />
+        ) : (
+          <p className="text-2xl font-bold tracking-tight">{value ?? '---'}</p>
+        )}
       </div>
     </div>
   )
 }
 
-function TierProgressBar({ label, percentage, colorClassName, glowClassName }: { label: string; percentage: number; colorClassName: string; glowClassName?: string }) {
+function TierProgressBar({ label, percentage, colorClassName, glowClassName, status, isLoading }: { label: string; percentage: number; colorClassName: string; glowClassName?: string; status?: string; isLoading?: boolean }) {
+  const isDisabled = status === 'disabled'
+  const isDown = status === 'down'
+
   return (
-    <div className="space-y-2">
+    <div className={`space-y-2 ${isDisabled ? 'opacity-50 grayscale' : ''}`}>
       <div className="flex justify-between text-sm">
-        <span className="text-text-primary font-medium">{label}</span>
+        <div className="flex items-center gap-2">
+          <span className="text-text-primary font-medium">{label}</span>
+          {isLoading ? (
+            <div className="w-12 h-3 bg-abyss-900 animate-pulse rounded" />
+          ) : (
+          <span className={`text-[10px] font-bold px-1.5 rounded border ${
+            status === 'up' ? 'text-bio-cyan border-bio-cyan/30' : 
+            isDisabled ? 'text-text-muted border-trench-border' : 
+            'text-esca-glow border-esca-glow/30'
+          }`}>
+              {status?.toUpperCase() || 'UNKNOWN'}
+          </span>
+          )}
+        </div>
         <span className="text-text-muted font-mono">{percentage}%</span>
       </div>
       <div className="h-2 bg-abyss-900 rounded-full overflow-hidden border border-trench-border/50">
         <div
-          className={`h-full ${colorClassName} ${glowClassName || ''} rounded-full transition-all duration-1000`}
+          className={`h-full ${isDisabled || isDown ? 'bg-abyss-700' : colorClassName} ${isDisabled || isDown ? '' : (glowClassName || '')} rounded-full transition-all duration-1000`}
           style={{ width: `${percentage}%` }}
         />
       </div>
@@ -235,8 +270,4 @@ function PointerActivityCard({ pointer, projectName, formatBytes }: { pointer: a
       </div>
     </div>
   )
-}
-
-function ActivityIcon({ className, size }: { className?: string; size?: number }) {
-  return <Server className={className} size={size} />
 }

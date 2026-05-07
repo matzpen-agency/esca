@@ -10,15 +10,15 @@ def test_mongo_client_tls_args(mock_motor):
     
     # Test without TLS
     MongoClient(url)
-    mock_motor.assert_called_with(url)
+    mock_motor.assert_called_with(url, directConnection=True)
     
     # Test with custom CA
     MongoClient(url, tls_ca_file="/path/to/ca.pem")
-    mock_motor.assert_called_with(url, tlsCAFile="/path/to/ca.pem", tls=True)
+    mock_motor.assert_called_with(url, tlsCAFile="/path/to/ca.pem", tls=True, directConnection=True)
     
     # Test with Mutual TLS
     MongoClient(url, tls_ca_file="/path/to/ca.pem", tls_cert_key_file="/path/to/cert.pem")
-    mock_motor.assert_called_with(url, tlsCAFile="/path/to/ca.pem", tlsCertificateKeyFile="/path/to/cert.pem", tls=True)
+    mock_motor.assert_called_with(url, tlsCAFile="/path/to/ca.pem", tlsCertificateKeyFile="/path/to/cert.pem", tls=True, directConnection=True)
 
 @patch('esca_core.storage.redis_client.redis.ConnectionPool.from_url')
 def test_redis_client_tls_args(mock_from_url):

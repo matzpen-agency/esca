@@ -21,6 +21,15 @@ services:
       - "6379:6379"
     volumes:
       - redis_data:/data
+      - ./certs:/etc/ssl/certs:ro
+    command: >
+      redis-server 
+      --tls-port 6379 
+      --port 0 
+      --tls-cert-file /etc/ssl/certs/redis.crt 
+      --tls-key-file /etc/ssl/certs/redis.key 
+      --tls-ca-cert-file /etc/ssl/certs/ca.crt
+      --tls-auth-clients no
     restart: unless-stopped
 
   mongodb:
@@ -30,6 +39,13 @@ services:
       - "27017:27017"
     volumes:
       - mongo_data:/data/db
+      - ./certs:/etc/ssl/certs:ro
+    command: >
+      mongod --tlsMode requireTLS 
+      --tlsCertificateKeyFile /etc/ssl/certs/mongo.pem
+      --tlsCAFile /etc/ssl/certs/ca.crt
+      --tlsAllowConnectionsWithoutCertificates
+      --bind_ip_all
     restart: unless-stopped
 
   minio:
@@ -56,6 +72,8 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL}
       REDIS_URL: ${REDIS_URL}
+      REDIS_SSL: ${REDIS_SSL:-false}
+      REDIS_VERIFY_SSL: ${REDIS_VERIFY_SSL:-true}
       MONGO_URL: ${MONGO_URL}
       S3_ENDPOINT_URL: ${S3_ENDPOINT_URL}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
@@ -70,8 +88,10 @@ services:
       KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID}
       KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET}
       KEYCLOAK_VERIFY_SSL: ${KEYCLOAK_VERIFY_SSL:-true}
-      CA_CERT_PATH: ${CA_CERT_PATH}
+      CA_CERT_PATH: ${CA_CERT_PATH:-/etc/ssl/certs/ca.crt}
       SSO_REDIRECT_URI: ${SSO_REDIRECT_URI}
+    volumes:
+      - ./certs:/etc/ssl/certs:ro
     command: >
       sh -c "uv run --no-sync alembic -c ../../alembic.ini upgrade head && 
              uv run --no-sync uvicorn broker_app.main:app --host 0.0.0.0 --port 7000"

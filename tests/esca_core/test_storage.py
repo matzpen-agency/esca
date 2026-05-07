@@ -13,6 +13,7 @@ async def test_mongo_client_set_get_json():
         mock_client.get_database.return_value.get_collection.return_value = mock_collection
         
         client = MongoClient("mongodb://test")
+        mock_motor.assert_called_with("mongodb://test", directConnection=True)
         
         # Test set_payload with JSON
         data = {"name": "test"}
@@ -56,6 +57,7 @@ async def test_mongo_client_patch_json():
         mock_client.get_database.return_value.get_collection.return_value = mock_collection
         
         client = MongoClient("mongodb://test")
+        mock_motor.assert_called_with("mongodb://test", directConnection=True)
         
         # Mock existing doc
         mock_collection.find_one.return_value = {
@@ -82,6 +84,7 @@ async def test_mongo_client_delete():
         mock_client.get_database.return_value.get_collection.return_value = mock_collection
         
         client = MongoClient("mongodb://test")
+        mock_motor.assert_called_with("mongodb://test", directConnection=True)
         await client.delete_payload("test-key")
         mock_collection.delete_one.assert_called_once_with({"_id": "test-key"})
 
@@ -125,7 +128,8 @@ async def test_s3_client_ping_failure():
         mock_client.list_buckets.side_effect = Exception("error")
         
         client = S3Client("http://s3", "key", "secret")
-        assert await client.ping() is False
+        with pytest.raises(Exception, match="error"):
+            await client.ping()
 
 @pytest.mark.asyncio
 async def test_s3_client_get_not_found():
@@ -155,6 +159,7 @@ async def test_mongo_client_advanced_ops():
         mock_client.get_database.return_value.get_collection.return_value = mock_collection
         
         client = MongoClient("mongodb://test")
+        mock_motor.assert_called_with("mongodb://test", directConnection=True)
         
         # Test project_fields
         mock_collection.find_one.return_value = {"content": {"a": 1}}
@@ -184,7 +189,8 @@ async def test_mongo_client_ping_failure():
         mock_motor.return_value = mock_client
         mock_client.admin.command.side_effect = Exception("error")
         client = MongoClient("mongodb://test")
-        assert await client.ping() is False
+        with pytest.raises(Exception, match="error"):
+            await client.ping()
 
 @pytest.mark.asyncio
 async def test_s3_client_ensure_bucket():

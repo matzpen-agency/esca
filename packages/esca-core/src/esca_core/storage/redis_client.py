@@ -1,5 +1,6 @@
 import redis.asyncio as redis
 from typing import Optional
+import asyncio
 
 class RedisClient:
     def __init__(
@@ -12,6 +13,9 @@ class RedisClient:
         ssl_cert_reqs: Optional[str] = None,
         key_prefix: Optional[str] = None
     ):
+        if ssl is True and url.startswith("redis://"):
+            url = url.replace("redis://", "rediss://", 1)
+
         self._url = url
         self._key_prefix = key_prefix
         kwargs = {}
@@ -20,17 +24,16 @@ class RedisClient:
             kwargs['username'] = username
         if password:
             kwargs['password'] = password
-        if ssl is not None:
-            kwargs['ssl'] = ssl
-            
-        if ssl_ca_certs:
-            kwargs['ssl_ca_certs'] = ssl_ca_certs
-            if ssl_cert_reqs is None:
+
+        # SSL arguments are only valid for SSLConnection (rediss:// scheme)
+        if url.startswith("rediss://"):
+            if ssl_ca_certs:
+                kwargs['ssl_ca_certs'] = ssl_ca_certs
+            if ssl_cert_reqs:
+                kwargs['ssl_cert_reqs'] = ssl_cert_reqs
+            elif ssl_ca_certs:
                 kwargs['ssl_cert_reqs'] = "required"
         
-        if ssl_cert_reqs:
-            kwargs['ssl_cert_reqs'] = ssl_cert_reqs
-            
         self._pool = redis.ConnectionPool.from_url(url, max_connections=50, **kwargs)
 
     def _get_full_key(self, key: str) -> str:
@@ -59,7 +62,7 @@ class RedisClient:
 
     async def ping(self) -> bool:
         async with self.client as client:
-            return await client.ping()
+            return await asyncio.wait_for(client.ping(), timeout=2.0)
 
     async def close(self):
         await self._pool.disconnect()

@@ -2,6 +2,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from typing import Optional
 import json
 import jsonpatch
+import asyncio
 
 class MongoClient:
     def __init__(self, url: str, tls_ca_file: Optional[str] = None, tls_cert_key_file: Optional[str] = None):
@@ -13,7 +14,7 @@ class MongoClient:
             kwargs['tlsCertificateKeyFile'] = tls_cert_key_file
             kwargs['tls'] = True
             
-        self._client = AsyncIOMotorClient(url, **kwargs)
+        self._client = AsyncIOMotorClient(url, directConnection=True, **kwargs)
         # Use default esca database and tier2_payloads collection
         self._db = self._client.get_database("esca")
         self._collection = self._db.get_collection("tier2_payloads")
@@ -122,11 +123,8 @@ class MongoClient:
         return await cursor.to_list(length=None)
 
     async def ping(self) -> bool:
-        try:
-            await self._client.admin.command('ping')
-            return True
-        except Exception:
-            return False
+        await asyncio.wait_for(self._client.admin.command('ping'), timeout=2.0)
+        return True
 
     def close(self):
         self._client.close()

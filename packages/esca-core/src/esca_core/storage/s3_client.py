@@ -4,6 +4,7 @@ import botocore.exceptions
 import duckdb
 import os
 import re
+import asyncio
 
 class S3Client:
     def __init__(self, endpoint_url: str, aws_access_key_id: str, aws_secret_access_key: str, region_name: str = "us-east-1", bucket: str = "esca-tier3", ca_cert_path: Optional[str] = None, verify_ssl: bool = True):
@@ -128,9 +129,6 @@ class S3Client:
         return matches
 
     async def ping(self) -> bool:
-        try:
-            async with self._get_client() as client:
-                await client.list_buckets()
-            return True
-        except Exception:
-            return False
+        async with self._get_client() as client:
+            await asyncio.wait_for(client.list_buckets(), timeout=2.0)
+        return True

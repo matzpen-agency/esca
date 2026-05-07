@@ -8,7 +8,7 @@ class Settings(BaseSettings):
     REDIS_URL: Optional[str] = None
     REDIS_USERNAME: Optional[str] = None
     REDIS_PASSWORD: Optional[str] = None
-    REDIS_SSL: bool = False
+    REDIS_SSL: bool = True
     REDIS_VERIFY_SSL: bool = True
     REDIS_KEY_PREFIX: Optional[str] = None
     

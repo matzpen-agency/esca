@@ -54,5 +54,6 @@ services:
       - PG_TLS_KEY_FILE=/etc/ssl/certs/postgres.key
       # Update URLs to use secure protocols
       - REDIS_URL=rediss://redis:6379/0
+      - REDIS_SSL=true
       - MONGO_URL=mongodb://mongodb:27017
       - S3_ENDPOINT_URL=https://minio:9000

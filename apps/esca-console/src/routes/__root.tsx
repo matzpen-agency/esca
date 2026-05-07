@@ -42,7 +42,7 @@ function RootComponent() {
     return (
       <>
         <Outlet />
-        <TanStackRouterDevtools />
+        {import.meta.env.DEV && <TanStackRouterDevtools />}
       </>
     )
   }
@@ -100,7 +100,7 @@ function RootComponent() {
         </div>
       </main>
 
-      <TanStackRouterDevtools />
+      {import.meta.env.DEV && <TanStackRouterDevtools />}
     </div>
   )
 }
