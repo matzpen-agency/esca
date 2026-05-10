@@ -1,6 +1,6 @@
 import { createRootRouteWithContext, Link, Outlet, useLocation, redirect } from '@tanstack/react-router'
 import { TanStackRouterDevtools } from '@tanstack/router-devtools'
-import { LayoutDashboard, Database, Key, Activity, HardDrive, LogOut, User as UserIcon } from 'lucide-react'
+import { LayoutDashboard, Database, Key, Activity, HardDrive, LogOut, User as UserIcon, FileText } from 'lucide-react'
 import { EscaCursor } from '../components/EscaCursor'
 import { DeepOceanBackground } from '../components/DeepOceanBackground'
 import { useAuth } from '../hooks/useAuth'
@@ -13,7 +13,7 @@ interface MyRouterContext {
 
 export const Route = createRootRouteWithContext<MyRouterContext>()({
   beforeLoad: ({ location }) => {
-    const isPublicRoute = ['/', '/login', '/login/callback'].includes(location.pathname)
+    const isPublicRoute = ['/', '/login', '/login/callback'].includes(location.pathname) || location.pathname.startsWith('/docs')
     const token = localStorage.getItem('esca_token')
     if (!token && !isPublicRoute) {
       throw redirect({ to: '/login' })
@@ -28,7 +28,7 @@ function RootComponent() {
   const { user, logout, isLoading } = useAuth()
   const location = useLocation()
 
-  const isPublicRoute = ['/', '/login', '/login/callback'].includes(location.pathname)
+  const isPublicRoute = ['/', '/login', '/login/callback'].includes(location.pathname) || location.pathname.startsWith('/docs')
 
   if (isLoading) {
     return (
@@ -63,6 +63,7 @@ function RootComponent() {
           <NavItem to="/projects" icon={<Database size={18} />} label="Projects" />
           <NavItem to="/keys" icon={<Key size={18} />} label="API Keys" />
           <NavItem to="/pointers" icon={<HardDrive size={18} />} label="Data Pointers" />
+          <NavItem to="/docs" icon={<FileText size={18} />} label="Documentation" />
           {user?.is_admin && <NavItem to="/admin" icon={<Activity size={18} />} label="Administration" />}
         </nav>
 

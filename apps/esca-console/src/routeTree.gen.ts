@@ -17,6 +17,11 @@ import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as LoginCallbackRouteImport } from './routes/login.callback'
+import { Route as DocsRouteImport } from './routes/docs'
+import { Route as DocsIndexRouteImport } from './routes/docs.index'
+import { Route as DocsSdkRouteImport } from './routes/docs.sdk'
+import { Route as DocsMcpRouteImport } from './routes/docs.mcp'
+import { Route as DocsApiRouteImport } from './routes/docs.api'
 
 const ProjectsRoute = ProjectsRouteImport.update({
   id: '/projects',
@@ -59,6 +64,36 @@ const LoginCallbackRoute = LoginCallbackRouteImport.update({
   getParentRoute: () => LoginRoute,
 } as any)
 
+const DocsRoute = DocsRouteImport.update({
+  id: '/docs',
+  path: '/docs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+
+const DocsIndexRoute = DocsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => DocsRoute,
+} as any)
+
+const DocsSdkRoute = DocsSdkRouteImport.update({
+  id: '/sdk',
+  path: '/sdk',
+  getParentRoute: () => DocsRoute,
+} as any)
+
+const DocsMcpRoute = DocsMcpRouteImport.update({
+  id: '/mcp',
+  path: '/mcp',
+  getParentRoute: () => DocsRoute,
+} as any)
+
+const DocsApiRoute = DocsApiRouteImport.update({
+  id: '/api',
+  path: '/api',
+  getParentRoute: () => DocsRoute,
+} as any)
+
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
@@ -68,6 +103,11 @@ export interface FileRoutesByFullPath {
   '/pointers': typeof PointersRoute
   '/projects': typeof ProjectsRoute
   '/login/callback': typeof LoginCallbackRoute
+  '/docs': typeof DocsRouteWithChildren
+  '/docs/api': typeof DocsApiRoute
+  '/docs/mcp': typeof DocsMcpRoute
+  '/docs/sdk': typeof DocsSdkRoute
+  '/docs/': typeof DocsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -78,6 +118,11 @@ export interface FileRoutesByTo {
   '/pointers': typeof PointersRoute
   '/projects': typeof ProjectsRoute
   '/login/callback': typeof LoginCallbackRoute
+  '/docs': typeof DocsRouteWithChildren
+  '/docs/api': typeof DocsApiRoute
+  '/docs/mcp': typeof DocsMcpRoute
+  '/docs/sdk': typeof DocsSdkRoute
+  '/docs': typeof DocsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -89,6 +134,11 @@ export interface FileRoutesById {
   '/pointers': typeof PointersRoute
   '/projects': typeof ProjectsRoute
   '/login/callback': typeof LoginCallbackRoute
+  '/docs': typeof DocsRouteWithChildren
+  '/docs/api': typeof DocsApiRoute
+  '/docs/mcp': typeof DocsMcpRoute
+  '/docs/sdk': typeof DocsSdkRoute
+  '/docs/': typeof DocsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -101,6 +151,11 @@ export interface FileRouteTypes {
     | '/pointers'
     | '/projects'
     | '/login/callback'
+    | '/docs'
+    | '/docs/api'
+    | '/docs/mcp'
+    | '/docs/sdk'
+    | '/docs/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -111,6 +166,11 @@ export interface FileRouteTypes {
     | '/pointers'
     | '/projects'
     | '/login/callback'
+    | '/docs'
+    | '/docs/api'
+    | '/docs/mcp'
+    | '/docs/sdk'
+    | '/docs'
   id:
     | '__root__'
     | '/'
@@ -121,6 +181,11 @@ export interface FileRouteTypes {
     | '/pointers'
     | '/projects'
     | '/login/callback'
+    | '/docs'
+    | '/docs/api'
+    | '/docs/mcp'
+    | '/docs/sdk'
+    | '/docs/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -131,6 +196,7 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRouteWithChildren
   PointersRoute: typeof PointersRoute
   ProjectsRoute: typeof ProjectsRoute
+  DocsRoute: typeof DocsRouteWithChildren
 }
 
 declare module '@tanstack/react-router' {
@@ -191,6 +257,41 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginCallbackRouteImport
       parentRoute: typeof LoginRoute
     }
+    '/docs': {
+      id: '/docs'
+      path: '/docs'
+      fullPath: '/docs'
+      preLoaderRoute: typeof DocsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/docs/api': {
+      id: '/docs/api'
+      path: '/api'
+      fullPath: '/docs/api'
+      preLoaderRoute: typeof DocsApiRouteImport
+      parentRoute: typeof DocsRoute
+    }
+    '/docs/mcp': {
+      id: '/docs/mcp'
+      path: '/mcp'
+      fullPath: '/docs/mcp'
+      preLoaderRoute: typeof DocsMcpRouteImport
+      parentRoute: typeof DocsRoute
+    }
+    '/docs/sdk': {
+      id: '/docs/sdk'
+      path: '/sdk'
+      fullPath: '/docs/sdk'
+      preLoaderRoute: typeof DocsSdkRouteImport
+      parentRoute: typeof DocsRoute
+    }
+    '/docs/': {
+      id: '/docs/'
+      path: '/'
+      fullPath: '/docs/'
+      preLoaderRoute: typeof DocsIndexRouteImport
+      parentRoute: typeof DocsRoute
+    }
   }
 }
 
@@ -204,6 +305,22 @@ const LoginRouteChildren: LoginRouteChildren = {
 
 const LoginRouteWithChildren = LoginRoute._addFileChildren(LoginRouteChildren)
 
+interface DocsRouteChildren {
+  DocsIndexRoute: typeof DocsIndexRoute
+  DocsApiRoute: typeof DocsApiRoute
+  DocsMcpRoute: typeof DocsMcpRoute
+  DocsSdkRoute: typeof DocsSdkRoute
+}
+
+const DocsRouteChildren: DocsRouteChildren = {
+  DocsIndexRoute: DocsIndexRoute,
+  DocsApiRoute: DocsApiRoute,
+  DocsMcpRoute: DocsMcpRoute,
+  DocsSdkRoute: DocsSdkRoute,
+}
+
+const DocsRouteWithChildren = DocsRoute._addFileChildren(DocsRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRoute,
@@ -212,6 +329,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRouteWithChildren,
   PointersRoute: PointersRoute,
   ProjectsRoute: ProjectsRoute,
+  DocsRoute: DocsRouteWithChildren,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

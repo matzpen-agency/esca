@@ -71,9 +71,9 @@ function LandingPage() {
             Launch Console
             <ArrowRight size={22} className="group-hover:translate-x-1 transition-transform" />
           </Link>
-          <button className="flex items-center justify-center gap-2 bg-abyss-800/50 backdrop-blur-md border border-trench-border text-text-primary px-12 py-5 rounded-full font-bold text-xl hover:bg-abyss-700 transition-all hover:border-bio-cyan/30">
+          <Link to="/docs" className="flex items-center justify-center gap-2 bg-abyss-800/50 backdrop-blur-md border border-trench-border text-text-primary px-12 py-5 rounded-full font-bold text-xl hover:bg-abyss-700 transition-all hover:border-bio-cyan/30">
             View Documentation
-          </button>
+          </Link>
         </div>
       </div>
 

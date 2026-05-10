@@ -1,23 +1,35 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 
 export const EscaCursor: React.FC = () => {
-  const [position, setPosition] = useState({ x: -100, y: -100 });
+  const cursorRef = useRef<HTMLDivElement>(null);
   const [isPointer, setIsPointer] = useState(false);
+  const lastTarget = useRef<EventTarget | null>(null);
 
   useEffect(() => {
     const handleMouseMove = (e: MouseEvent) => {
-      setPosition({ x: e.clientX, y: e.clientY });
+      // Direct DOM update for zero React render lag
+      if (cursorRef.current) {
+        cursorRef.current.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0)`;
+      }
       
-      const target = e.target as HTMLElement;
-      // Check if we are over a pointer element
-      setIsPointer(
-        window.getComputedStyle(target).cursor === 'pointer' || 
-        target.tagName === 'A' || 
-        target.tagName === 'BUTTON'
-      );
+      // Only check for pointer state if the target changed to save CPU
+      if (e.target !== lastTarget.current) {
+        lastTarget.current = e.target;
+        const target = e.target as HTMLElement;
+        if (!target) return;
+
+        const isPointerElement = 
+          target.tagName === 'A' || 
+          target.tagName === 'BUTTON' ||
+          target.closest('button') ||
+          target.closest('a') ||
+          window.getComputedStyle(target).cursor === 'pointer';
+          
+        setIsPointer(!!isPointerElement);
+      }
     };
 
-    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mousemove', handleMouseMove, { passive: true });
     return () => window.removeEventListener('mousemove', handleMouseMove);
   }, []);
 
@@ -28,9 +40,10 @@ export const EscaCursor: React.FC = () => {
     >
       {/* Outer container for position (no delay) */}
       <div
+        ref={cursorRef}
         className="absolute top-0 left-0"
         style={{
-          transform: `translate3d(${position.x}px, ${position.y}px, 0)`,
+          transform: `translate3d(-100px, -100px, 0)`,
           willChange: 'transform',
         }}
       >

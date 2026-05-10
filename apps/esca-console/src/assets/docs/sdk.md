@@ -1,0 +1,210 @@
+# Esca Python SDK Reference 🐙
+
+The Esca Python SDK provides a high-performance, asynchronous client for interacting with the Esca Broker.
+
+## 📦 Installation
+
+```bash
+pip install esca-sdk
+```
+
+## 🚀 Quick Start
+
+```python
+import asyncio
+from esca_sdk import EscaClient
+
+async def main():
+    client = EscaClient(api_key="your_api_key")
+    result = await client.save_data(b"Hello Esca")
+    print(f"Saved with ID: {result['esca_id']}")
+    await client.close()
+
+asyncio.run(main())
+```
+
+## 🛠️ API Reference
+
+
+### `__init__(api_key: str, base_url: str = 'http://localhost:8000', verify_ssl: bool = True)`
+Initialize the Esca Client.
+
+
+**Args:**
+- **api_key**: Your project-specific API key.
+- **base_url**: The root URL of the Esca Broker service.
+- **verify_ssl**: Whether to verify SSL certificates for HTTPS requests.
+
+
+### `async aggregate(esca_id: str, pipeline: List[Dict[str, Any]]) -> List[Any]`
+Performs a MongoDB aggregation pipeline on a JSON document.
+
+
+**Args:**
+- **esca_id**: The identifier of the JSON document.
+- **pipeline**: A list of aggregation stages (e.g., [{"$match": {...}}, {"$group": {...}}]).
+
+
+**Returns:**
+  The result of the aggregation pipeline.
+
+
+### `async close() -> None`
+Closes the underlying HTTP client and releases resources.
+
+
+### `async copy_pointer(esca_id: str) -> Dict[str, str]`
+Copies an existing data pointer into the user's current project.
+Useful for gaining write access to a read-only pointer shared by others.
+
+
+**Args:**
+- **esca_id**: The identifier of the pointer to copy.
+
+
+**Returns:**
+  A dictionary containing the new 'esca_id'.
+
+
+### `async diff_documents(esca_id: str, other_id: str) -> Dict[str, Any]`
+Calculates the difference between two JSON documents.
+
+
+**Args:**
+- **esca_id**: The first document identifier.
+- **other_id**: The second document identifier to compare against.
+
+
+**Returns:**
+  A dictionary describing the changes between the two documents.
+
+
+### `async load_head(esca_id: str) -> bytes`
+Retrieves the full payload content associated with an Esca ID.
+
+
+**Args:**
+- **esca_id**: The unique identifier for the data pointer.
+
+
+**Returns:**
+  The raw binary content of the payload.
+
+
+### `async patch_document(esca_id: str, patch: Dict[str, Any]) -> Dict[str, str]`
+Applies an in-place update to a JSON document using MongoDB update operators or JSON Patch.
+
+
+**Args:**
+- **esca_id**: The identifier of the JSON document.
+- **patch**: The update command (e.g., {"$set": {"key": "value"}}) or a JSON Patch array.
+
+
+**Returns:**
+  A status dictionary indicating success.
+
+
+### `async profile_columns(esca_id: str) -> Dict[str, Dict[str, str]]`
+Retrieves schema information and basic statistics for a structured file (Parquet/CSV).
+
+
+**Args:**
+- **esca_id**: The identifier of the data pointer.
+
+
+**Returns:**
+  A dictionary mapping column names to their metadata (type, count, etc.).
+
+
+### `async project_fields(esca_id: str, fields: List[str]) -> Dict[str, Any]`
+Retrieves only specific fields from a large JSON document using dot-notation.
+
+
+**Args:**
+- **esca_id**: The identifier of the JSON-backed data pointer.
+- **fields**: A list of field paths to include in the result (e.g., ["user.id", "status"]).
+
+
+**Returns:**
+  A dictionary containing only the requested fields.
+
+
+### `async query_sql(esca_id: str, sql: str) -> List[Dict[str, Any]]`
+Executes a SQL query against a Parquet or CSV file stored in S3.
+
+
+**Args:**
+- **esca_id**: The identifier of the S3-backed data pointer.
+- **sql**: The SQL query string. Use 'data' as the table name.
+
+
+**Returns:**
+  A list of rows, where each row is a dictionary of column names to values.
+
+
+### `async regex_search(esca_id: str, pattern: str) -> List[str]`
+Performs a regular expression search on a large text file in S3.
+
+
+**Args:**
+- **esca_id**: The identifier of the text-based data pointer.
+- **pattern**: The regex pattern to search for.
+
+
+**Returns:**
+  A list of lines matching the specified pattern.
+
+
+### `async save_data(payload: bytes) -> Dict[str, str]`
+Saves raw binary data to the Esca Broker. 
+The broker will automatically determine the optimal storage tier (Redis, MongoDB, or S3).
+
+
+**Args:**
+- **payload**: The raw bytes to be stored.
+
+
+**Returns:**
+  A dictionary containing the 'esca_id' and the assigned storage 'tier'.
+
+
+### `async slice_array(esca_id: str, field: str, start: int = 0, end: int = 10, filter_query: Optional[Dict[str, Any]] = None) -> List[Any]`
+Retrieves a sub-range of an array field from a JSON document.
+
+
+**Args:**
+- **esca_id**: The identifier of the JSON document.
+- **field**: The path to the array field to slice.
+- **start**: The starting index (inclusive).
+- **end**: The ending index (exclusive).
+- **filter_query**: An optional MongoDB-style filter to apply to the array elements.
+
+
+**Returns:**
+  The sliced list of elements.
+
+
+### `async to_markdown(esca_id: str, fields: Optional[List[str]] = None) -> Dict[str, str]`
+Converts a JSON array or document into a clean Markdown table.
+
+
+**Args:**
+- **esca_id**: The identifier of the data pointer.
+- **fields**: Optional list of fields to include as columns in the table.
+
+
+**Returns:**
+  A dictionary containing the generated 'markdown' string.
+
+
+### `async validate_schema(esca_id: str, schema: Dict[str, Any]) -> Dict[str, Union[bool, List[str]]]`
+Validates a JSON document against a provided JSON Schema.
+
+
+**Args:**
+- **esca_id**: The identifier of the JSON document.
+- **schema**: The JSON Schema to validate against.
+
+
+**Returns:**
+  A dictionary with 'valid' (bool) and optionally 'errors' (list of strings).
