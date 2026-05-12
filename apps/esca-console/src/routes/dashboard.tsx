@@ -135,7 +135,7 @@ function Dashboard() {
         </div>
 
         {/* Recent Activity */}
-        <div className="bg-abyss-800 border border-trench-border rounded-md p-6 flex flex-col h-full">
+        <div className="bg-abyss-800 border border-trench-border rounded-md p-6 flex flex-col max-h-[400px]">
           <div className="flex items-center justify-between mb-6">
             <h3 className="text-lg font-semibold">Recent Activity</h3>
             <Link
