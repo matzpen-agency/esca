@@ -1,13 +1,63 @@
 import { createFileRoute } from '@tanstack/react-router'
 import SwaggerUI from 'swagger-ui-react'
 import 'swagger-ui-react/swagger-ui.css'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 
 export const Route = createFileRoute('/docs/api')({
   component: ApiDocs,
 })
 
 function ApiDocs() {
+  const [mergedSpec, setMergedSpec] = useState<any>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    async function fetchAndMerge() {
+      try {
+        const [brokerRes, computeRes] = await Promise.all([
+          fetch('/api/openapi.json'),
+          fetch('/api/compute-openapi.json')
+        ])
+        
+        if (!brokerRes.ok) throw new Error(`Broker API unavailable: ${brokerRes.statusText}`)
+        if (!computeRes.ok) throw new Error(`Compute API unavailable: ${computeRes.statusText}`)
+
+        const broker = await brokerRes.json()
+        const compute = await computeRes.json()
+        
+        const merged = {
+          ...broker,
+          info: {
+            ...broker.info,
+            title: "Esca API Reference",
+            version: broker.info.version,
+            description: "Unified API documentation for Esca storage and execution services."
+          },
+          paths: {
+            ...broker.paths,
+            ...compute.paths
+          },
+          components: {
+            ...broker.components,
+            schemas: {
+              ...broker.components?.schemas,
+              ...compute.components?.schemas
+            },
+            securitySchemes: {
+              ...broker.components?.securitySchemes,
+              ...compute.components?.securitySchemes
+            }
+          }
+        }
+        setMergedSpec(merged)
+      } catch (err: any) {
+        console.error("Failed to merge API specs:", err)
+        setError(err.message)
+      }
+    }
+    fetchAndMerge()
+  }, [])
+
   // Add dark mode styling for Swagger UI
   useEffect(() => {
     const style = document.createElement('style')
@@ -150,6 +200,9 @@ function ApiDocs() {
         fill: #22d3ee !important;
         stroke: #22d3ee !important;
       }
+      .swagger-ui .topbar {
+        display: none !important;
+      }
     `
     document.head.appendChild(style)
     return () => {
@@ -158,8 +211,20 @@ function ApiDocs() {
   }, [])
 
   return (
-    <div className="w-full rounded-xl bg-[#0a0f1c]/80 backdrop-blur-md border border-trench-border p-6 shadow-2xl mb-12">
-      <SwaggerUI url="/api/openapi.json" />
+    <div className="w-full rounded-xl bg-[#0a0f1c]/80 backdrop-blur-md border border-trench-border p-6 shadow-2xl mb-12 min-h-[600px] flex flex-col">
+      {error ? (
+        <div className="flex-1 flex flex-col items-center justify-center text-red-400 gap-4">
+          <p className="text-xl font-bold">Failed to load API Documentation</p>
+          <p className="text-sm bg-red-950/40 p-3 rounded border border-red-900/50">{error}</p>
+        </div>
+      ) : mergedSpec ? (
+        <SwaggerUI spec={mergedSpec} />
+      ) : (
+        <div className="flex-1 flex flex-col items-center justify-center gap-4">
+          <div className="w-12 h-12 border-4 border-bio-cyan/20 border-t-bio-cyan rounded-full animate-spin"></div>
+          <p className="text-bio-cyan font-medium animate-pulse">Assembling unified API reference...</p>
+        </div>
+      )}
     </div>
   )
 }

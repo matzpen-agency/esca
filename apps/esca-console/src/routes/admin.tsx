@@ -269,7 +269,7 @@ function ProjectManagement() {
     return projects
       .filter((p: Project) => 
         p.name.toLowerCase().includes(search.toLowerCase()) || 
-        p.id?.toLowerCase().includes(search.toLowerCase())
+        p.id.toLowerCase().includes(search.toLowerCase())
       )
   }, [projects, search])
 

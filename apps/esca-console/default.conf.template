@@ -1,6 +1,7 @@
 server {
     listen       7080;
     server_name  localhost;
+    client_max_body_size 100M;
 
     # Static files
     location / {
@@ -9,8 +10,71 @@ server {
         try_files $uri $uri/ /index.html;
     }
 
-    # Proxy back to the broker API
-    # BACKEND_URL should be something like http://esca-broker:7000
+    # API Versioning: /api/v1/
+    location /api/v1/compute/ {
+        proxy_pass ${COMPUTE_URL}/compute/;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection 'upgrade';
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_cache_bypass $http_upgrade;
+    }
+
+    location /api/v1/ {
+        proxy_pass ${BACKEND_URL}/;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection 'upgrade';
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_cache_bypass $http_upgrade;
+    }
+
+    # API Versioning: /api/latest/
+    location /api/latest/compute/ {
+        proxy_pass ${COMPUTE_URL}/compute/;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection 'upgrade';
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_cache_bypass $http_upgrade;
+    }
+
+    location /api/latest/ {
+        proxy_pass ${BACKEND_URL}/;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection 'upgrade';
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_cache_bypass $http_upgrade;
+    }
+
+    # Legacy/Management: Catch-all for /api/ (non-versioned)
+    location /api/compute/ {
+        proxy_pass ${COMPUTE_URL}/compute/;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection 'upgrade';
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_cache_bypass $http_upgrade;
+    }
+
+    location /api/compute-openapi.json {
+        proxy_pass ${COMPUTE_URL}/openapi.json;
+        proxy_set_header Host $host;
+    }
+
     location /api/ {
         proxy_pass ${BACKEND_URL}/;
         proxy_http_version 1.1;

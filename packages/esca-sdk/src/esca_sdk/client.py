@@ -6,21 +6,22 @@ class EscaClient:
     The main client for interacting with the Esca Broker.
     Provides methods for saving, loading, and manipulating data pointers across tiered storage.
     """
-    def __init__(self, api_key: str, base_url: str = "http://localhost:8000", verify_ssl: bool = True):
+    def __init__(self, api_key: str, base_url: str = "http://localhost:8000/api/v1", verify_ssl: bool = True):
         """
         Initialize the Esca Client.
 
         Args:
             api_key: Your project-specific API key.
-            base_url: The root URL of the Esca Broker service.
+            base_url: The root URL of the Esca Broker service (defaults to v1).
             verify_ssl: Whether to verify SSL certificates for HTTPS requests.
         """
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
+        self.verify_ssl = verify_ssl
         self.client = httpx.AsyncClient(
             base_url=self.base_url,
             headers={"Authorization": f"Bearer {self.api_key}"},
-            verify=verify_ssl
+            verify=self.verify_ssl
         )
         
     async def save_data(self, payload: bytes) -> Dict[str, str]:
@@ -34,7 +35,7 @@ class EscaClient:
         Returns:
             A dictionary containing the 'esca_id' and the assigned storage 'tier'.
         """
-        response = await self.client.post("/esca/save", content=payload)
+        response = await self.client.post("/storage/save", content=payload)
         response.raise_for_status()
         return response.json()
         
@@ -48,7 +49,7 @@ class EscaClient:
         Returns:
             The raw binary content of the payload.
         """
-        response = await self.client.get(f"/esca/{esca_id}")
+        response = await self.client.get(f"/storage/{esca_id}")
         response.raise_for_status()
         return response.content
         
@@ -63,7 +64,7 @@ class EscaClient:
         Returns:
             A list of rows, where each row is a dictionary of column names to values.
         """
-        response = await self.client.post(f"/esca/{esca_id}/query", json={"sql": sql})
+        response = await self.client.post(f"/storage/{esca_id}/query", json={"sql": sql})
         response.raise_for_status()
         return response.json()
 
@@ -77,7 +78,7 @@ class EscaClient:
         Returns:
             A dictionary mapping column names to their metadata (type, count, etc.).
         """
-        response = await self.client.get(f"/esca/{esca_id}/profile")
+        response = await self.client.get(f"/storage/{esca_id}/profile")
         response.raise_for_status()
         return response.json()
 
@@ -92,7 +93,7 @@ class EscaClient:
         Returns:
             A list of lines matching the specified pattern.
         """
-        response = await self.client.post(f"/esca/{esca_id}/search", json={"pattern": pattern})
+        response = await self.client.post(f"/storage/{esca_id}/search", json={"pattern": pattern})
         response.raise_for_status()
         return response.json()
 
@@ -107,7 +108,7 @@ class EscaClient:
         Returns:
             A dictionary containing only the requested fields.
         """
-        response = await self.client.post(f"/esca/{esca_id}/project", json={"fields": fields})
+        response = await self.client.post(f"/storage/{esca_id}/project", json={"fields": fields})
         response.raise_for_status()
         return response.json()
 
@@ -122,7 +123,7 @@ class EscaClient:
         Returns:
             A status dictionary indicating success.
         """
-        response = await self.client.post(f"/esca/{esca_id}/patch", json={"patch": patch})
+        response = await self.client.post(f"/storage/{esca_id}/patch", json={"patch": patch})
         response.raise_for_status()
         return response.json()
 
@@ -143,7 +144,7 @@ class EscaClient:
         payload = {"field": field, "start": start, "end": end}
         if filter_query:
             payload["filter"] = filter_query
-        response = await self.client.post(f"/esca/{esca_id}/slice", json=payload)
+        response = await self.client.post(f"/storage/{esca_id}/slice", json=payload)
         response.raise_for_status()
         return response.json()
 
@@ -158,7 +159,7 @@ class EscaClient:
         Returns:
             The result of the aggregation pipeline.
         """
-        response = await self.client.post(f"/esca/{esca_id}/aggregate", json={"pipeline": pipeline})
+        response = await self.client.post(f"/storage/{esca_id}/aggregate", json={"pipeline": pipeline})
         response.raise_for_status()
         return response.json()
 
@@ -173,7 +174,7 @@ class EscaClient:
         Returns:
             A dictionary with 'valid' (bool) and optionally 'errors' (list of strings).
         """
-        response = await self.client.post(f"/esca/{esca_id}/validate", json={"schema": schema})
+        response = await self.client.post(f"/storage/{esca_id}/validate", json={"schema": schema})
         response.raise_for_status()
         return response.json()
 
@@ -191,7 +192,7 @@ class EscaClient:
         payload = {}
         if fields:
             payload["fields"] = fields
-        response = await self.client.post(f"/esca/{esca_id}/markdown", json=payload)
+        response = await self.client.post(f"/storage/{esca_id}/markdown", json=payload)
         response.raise_for_status()
         return response.json()
 
@@ -206,7 +207,7 @@ class EscaClient:
         Returns:
             A dictionary describing the changes between the two documents.
         """
-        response = await self.client.post(f"/esca/{esca_id}/diff", json={"other_id": other_id})
+        response = await self.client.post(f"/storage/{esca_id}/diff", json={"other_id": other_id})
         response.raise_for_status()
         return response.json()
 
@@ -221,7 +222,29 @@ class EscaClient:
         Returns:
             A dictionary containing the new 'esca_id'.
         """
-        response = await self.client.post(f"/esca/{esca_id}/copy")
+        response = await self.client.post(f"/storage/{esca_id}/copy")
+        response.raise_for_status()
+        return response.json()
+
+    async def execute_code(self, esca_id: str, code: str) -> Dict[str, Any]:
+        """
+        Executes Python code in a secure container, with the data payload
+        associated with esca_id automatically available via the get_data() function.
+
+        Args:
+            esca_id: The identifier of the data pointer to process.
+            code: The Python code to execute.
+
+        Returns:
+            A dictionary containing 'success', 'stdout', 'stderr', and 'logs'.
+        """
+        payload = {
+            "esca_id": esca_id,
+            "code": code
+        }
+        
+        # We use the unified proxy endpoint
+        response = await self.client.post("/compute/execute", json=payload)
         response.raise_for_status()
         return response.json()
 

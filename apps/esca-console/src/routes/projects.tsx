@@ -167,6 +167,15 @@ function ProjectCard({ project, onDelete }: { project: Project; onDelete: () => 
   const [editRetention, setEditRetention] = useState<number | ''>(project.retention_hours || '')
   
   const quotaGB = (project.quota_bytes / 1073741824).toFixed(1)
+  const usedPercent = Math.min(100, (project.used_bytes / project.quota_bytes) * 100)
+  
+  const formatBytes = (bytes: number) => {
+    if (bytes === 0) return '0 B'
+    const k = 1024
+    const sizes = ['B', 'KB', 'MB', 'GB', 'TB']
+    const i = Math.floor(Math.log(bytes) / Math.log(k))
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i]
+  }
   
   const handleUpdate = () => {
     if (!project.id) return
@@ -265,8 +274,11 @@ function ProjectCard({ project, onDelete }: { project: Project; onDelete: () => 
         <div className="space-y-4 animate-in fade-in slide-in-from-top-1 duration-300">
           <div className="flex justify-between items-end">
             <div>
-              <p className="text-xs uppercase tracking-wider text-text-muted mb-1">Quota</p>
-              <p className="font-mono text-bio-cyan">{quotaGB} GB</p>
+              <p className="text-xs uppercase tracking-wider text-text-muted mb-1">Storage Usage</p>
+              <div className="flex items-baseline gap-2">
+                <p className="font-mono text-bio-cyan font-bold">{formatBytes(project.used_bytes)}</p>
+                <p className="text-[10px] text-text-muted uppercase">of {quotaGB} GB</p>
+              </div>
             </div>
             <div className="text-right">
               <p className="text-xs uppercase tracking-wider text-text-muted mb-1">Retention</p>
@@ -284,6 +296,17 @@ function ProjectCard({ project, onDelete }: { project: Project; onDelete: () => 
                 </p>
               )}
             </div>
+          </div>
+
+          <div className="relative h-1.5 w-full bg-abyss-900 rounded-full overflow-hidden border border-trench-border/30">
+            <div 
+              className={`absolute top-0 left-0 h-full transition-all duration-1000 ease-out rounded-full ${
+                usedPercent > 90 ? 'bg-gradient-to-r from-esca-glow to-red-500 shadow-[0_0_10px_rgba(255,107,107,0.5)]' : 
+                usedPercent > 70 ? 'bg-gradient-to-r from-bio-cyan to-esca-glow shadow-[0_0_10px_rgba(255,214,0,0.3)]' : 
+                'bg-gradient-to-r from-bio-cyan to-blue-500 shadow-[0_0_10px_rgba(0,255,242,0.3)]'
+              }`}
+              style={{ width: `${usedPercent}%` }}
+            />
           </div>
           
           <div className="flex justify-between items-end">

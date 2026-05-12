@@ -1,6 +1,6 @@
 import type { components } from './schema'
 
-export type Project = components['schemas']['Project'] & { role: 'manager' | 'developer' | 'guest' }
+export type Project = components['schemas']['ProjectWithRole']
 export type ApiKey = components['schemas']['ApiKey']
 export type EscaPointer = components['schemas']['EscaPointer']
 

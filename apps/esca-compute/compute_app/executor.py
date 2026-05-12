@@ -130,7 +130,8 @@ class DockerExecutor(BaseExecutor):
                 mem_limit="128m",
                 nano_cpus=500000000, # 0.5 CPU
                 cap_drop=["ALL"],
-                security_opt=["no-new-privileges"]
+                security_opt=["no-new-privileges"],
+                user="1000:1000"
             )
             
             # Wait for completion
@@ -184,11 +185,19 @@ class K8sExecutor(BaseExecutor):
                         ),
                         security_context=client.V1SecurityContext(
                             run_as_non_root=True,
+                            run_as_user=1000,
+                            run_as_group=1000,
                             allow_privilege_escalation=False,
                             capabilities=client.V1Capabilities(drop=["ALL"])
                         )
                     )
-                ]
+                ],
+                security_context=client.V1PodSecurityContext(
+                    run_as_non_root=True,
+                    run_as_user=1000,
+                    run_as_group=1000,
+                    fs_group=1000
+                )
             )
         )
         
@@ -196,19 +205,27 @@ class K8sExecutor(BaseExecutor):
             self.v1.create_namespaced_pod(namespace=self.namespace, body=pod_spec)
             
             # Poll for completion
-            for _ in range(60): # 30 seconds
+            pod = None
+            for _ in range(120): # 60 seconds
                 pod = self.v1.read_namespaced_pod(name=pod_name, namespace=self.namespace)
                 if pod.status.phase in ["Succeeded", "Failed"]:
                     break
                 await asyncio.sleep(0.5)
             
-            logs = self.v1.read_namespaced_pod_log(name=pod_name, namespace=self.namespace)
+            if not pod or pod.status.phase not in ["Succeeded", "Failed"]:
+                return ExecutionResult(success=False, error="Pod execution timed out")
+
+            # Fetch logs
+            try:
+                logs = self.v1.read_namespaced_pod_log(name=pod_name, namespace=self.namespace)
+            except Exception as e:
+                logs = f"Error fetching logs: {str(e)}"
+
             success = pod.status.phase == "Succeeded"
-            
             return ExecutionResult(
                 success=success,
                 stdout=logs,
-                error=None if success else "Pod failed"
+                error=None if success else f"Pod failed with phase: {pod.status.phase}"
             )
         except Exception as e:
             return ExecutionResult(success=False, error=str(e))

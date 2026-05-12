@@ -10,7 +10,7 @@ import json
 
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
-router = APIRouter()
+router = APIRouter(tags=["Execution"])
 security = HTTPBearer()
 
 class ExecutionRequest(BaseModel):
@@ -30,14 +30,14 @@ async def execute_code(
     
     # 1. Fetch metadata/url from broker
     try:
-        url_resp = await esca.client.get(f"/esca/{req.esca_id}/url")
+        url_resp = await esca.client.get(f"/storage/{req.esca_id}/url")
         if url_resp.status_code == 200:
             data_url = url_resp.json().get("url")
         else:
             # Fallback for non-S3 tiers: use the internal broker URL
             # When running in Docker, esca.base_url is http://esca-broker:7000
             # which is reachable from sibling containers on the same network.
-            data_url = f"{esca.base_url}/esca/{req.esca_id}"
+            data_url = f"{esca.base_url}/storage/{req.esca_id}"
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to reach broker: {str(e)}")
 

@@ -14,7 +14,7 @@ class ProjectRole(str, Enum):
 class Project(SQLModel, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     name: str = Field(index=True, unique=True)
-    quota_bytes: int = Field(default=1073741824, sa_column=Column(BigInteger))  # Default 1GB
+    quota_bytes: int = Field(default=1073741824, sa_column=Column(BigInteger, nullable=False, server_default="1073741824"))  # Default 1GB
     retention_hours: Optional[int] = Field(default=None)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 

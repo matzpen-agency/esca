@@ -91,7 +91,11 @@ async def lifespan(app: FastAPI):
         app.state.mongo.close()
     # TODO: why not close s3 as well?
 
-app = FastAPI(title="Esca Broker API", lifespan=lifespan)
+app = FastAPI(
+    title="Esca Broker API", 
+    lifespan=lifespan,
+    servers=[{"url": "/api", "description": "Esca Gateway"}]
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -105,7 +109,7 @@ app.add_middleware(
 app.add_middleware(SessionMiddleware, secret_key=settings.JWT_SECRET)
 app.add_middleware(ProxyHeadersMiddleware, trusted_hosts="*")
 
-app.include_router(router, prefix="/esca")
+app.include_router(router, prefix="/storage")
 app.include_router(mgmt_router, prefix="/mgmt")
 app.include_router(users_router, prefix="/users")
 
@@ -182,7 +186,10 @@ async def auth_callback(provider: str, request: Request):
             await session.flush()
             
             # Create a default project for the new user
-            project = Project(name=f"{email}'s Default Project")
+            project = Project(
+                name=f"{email}'s Default Project",
+                quota_bytes=1073741824  # 1GB default
+            )
             session.add(project)
             await session.flush()
             

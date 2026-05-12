@@ -130,6 +130,7 @@ services:
       - "5173:7080"
     environment:
       - BACKEND_URL=http://esca-broker:7000
+      - COMPUTE_URL=http://esca-compute:7001
     volumes:
       - ./apps/esca-console/default.conf.template:/etc/nginx/templates/default.conf.template:ro
     depends_on:

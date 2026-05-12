@@ -2,7 +2,10 @@ from fastapi import FastAPI
 from compute_app.api.routes import router
 from fastapi.middleware.cors import CORSMiddleware
 
-app = FastAPI(title="Esca Compute API")
+app = FastAPI(
+    title="Esca Compute API",
+    servers=[{"url": "/api", "description": "Esca Gateway"}]
+)
 
 app.add_middleware(
     CORSMiddleware,

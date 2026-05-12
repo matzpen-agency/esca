@@ -45,7 +45,7 @@ async def test_save_data_redis(client, mock_db_session, mock_redis, mock_project
     mock_db_session.execute.return_value = mock_result
     
     payload = b"small payload"
-    response = await client.post("/esca/save", content=payload)
+    response = await client.post("/storage/save", content=payload)
     
     assert response.status_code == 200
     data = response.json()
@@ -73,7 +73,7 @@ async def test_get_data_success(client, mock_db_session, mock_redis):
     
     mock_redis.get_payload.return_value = b"some data"
     
-    response = await client.get(f"/esca/{esca_id}")
+    response = await client.get(f"/storage/{esca_id}")
     
     assert response.status_code == 200
     assert response.content == b"some data"
@@ -87,7 +87,7 @@ async def test_get_data_not_found(client, mock_db_session):
     mock_result.scalar_one_or_none.return_value = None
     mock_db_session.execute.return_value = mock_result
     
-    response = await client.get(f"/esca/{esca_id}")
+    response = await client.get(f"/storage/{esca_id}")
     
     assert response.status_code == 404
     assert response.json()["detail"] == "Pointer not found"
@@ -114,7 +114,7 @@ async def test_validate_data_success(client, mock_db_session, mock_redis):
         "required": ["name"]
     }
     
-    response = await client.post(f"/esca/{esca_id}/validate", json={"schema": schema})
+    response = await client.post(f"/storage/{esca_id}/validate", json={"schema": schema})
     
     assert response.status_code == 200
     assert response.json()["valid"] is True
@@ -141,7 +141,7 @@ async def test_validate_data_failure(client, mock_db_session, mock_redis):
         "required": ["name"]
     }
     
-    response = await client.post(f"/esca/{esca_id}/validate", json={"schema": schema})
+    response = await client.post(f"/storage/{esca_id}/validate", json={"schema": schema})
     
     assert response.status_code == 200
     assert response.json()["valid"] is False
@@ -163,7 +163,7 @@ async def test_to_markdown_success(client, mock_db_session, mock_mongo):
     
     mock_mongo.get_payload.return_value = json.dumps([{"a": 1, "b": 2}]).encode()
     
-    response = await client.post(f"/esca/{esca_id}/markdown", json={"fields": ["a"]})
+    response = await client.post(f"/storage/{esca_id}/markdown", json={"fields": ["a"]})
     
     assert response.status_code == 200
     assert "markdown" in response.json()
@@ -177,7 +177,7 @@ async def test_save_data_mongo(client, mock_db_session, mock_mongo, mock_project
     
     # Mongo tier is for > 1MB and <= 50MB
     payload = b"large" * 250000 # 1,250,000 bytes (> 1MB)
-    response = await client.post("/esca/save", content=payload)
+    response = await client.post("/storage/save", content=payload)
     
     assert response.status_code == 200
     assert response.json()["tier"] == "mongo"
@@ -193,7 +193,7 @@ async def test_save_data_s3(client, mock_db_session, mock_s3, mock_project):
     
     # S3 tier is for > 50MB
     payload = b"huge" * 15_000_000 # 60,000,000 bytes (> 50MB)
-    response = await client.post("/esca/save", content=payload)
+    response = await client.post("/storage/save", content=payload)
     
     assert response.status_code == 200
     assert response.json()["tier"] == "s3"
@@ -232,7 +232,7 @@ async def test_save_data_quota_exceeded(client, mock_db_session, mock_project):
     mock_result.scalar_one_or_none.return_value = mock_project
     mock_db_session.execute.return_value = mock_result
     
-    response = await client.post("/esca/save", content=b"too much data")
+    response = await client.post("/storage/save", content=b"too much data")
     assert response.status_code == 413
     assert "quota" in response.json()["detail"]
 
@@ -246,7 +246,7 @@ async def test_get_presigned_url_success(client, mock_db_session, mock_s3):
     mock_db_session.execute.return_value = mock_result
     mock_s3.generate_presigned_url.return_value = "http://presigned"
     
-    response = await client.get(f"/esca/{esca_id}/url")
+    response = await client.get(f"/storage/{esca_id}/url")
     assert response.status_code == 200
     assert response.json()["url"] == "http://presigned"
 
@@ -260,7 +260,7 @@ async def test_query_data_success(client, mock_db_session, mock_s3):
     mock_db_session.execute.return_value = mock_result
     mock_s3.query_sql.return_value = [{"col": 1}]
     
-    response = await client.post(f"/esca/{esca_id}/query", json={"sql": "SELECT *"})
+    response = await client.post(f"/storage/{esca_id}/query", json={"sql": "SELECT *"})
     assert response.status_code == 200
     assert response.json()["result"] == [{"col": 1}]
 
@@ -273,7 +273,7 @@ async def test_patch_data_success(client, mock_db_session, mock_mongo):
     mock_result.scalar_one_or_none.return_value = pointer
     mock_db_session.execute.return_value = mock_result
     
-    response = await client.post(f"/esca/{esca_id}/patch", json={"patch": {"": {"a": 1}}})
+    response = await client.post(f"/storage/{esca_id}/patch", json={"patch": {"": {"a": 1}}})
     assert response.status_code == 200
     mock_mongo.patch_document.assert_called_once()
 
@@ -287,7 +287,7 @@ async def test_aggregate_data_success(client, mock_db_session, mock_mongo):
     mock_db_session.execute.return_value = mock_result
     mock_mongo.aggregate.return_value = [{"res": 1}]
     
-    response = await client.post(f"/esca/{esca_id}/aggregate", json={"pipeline": []})
+    response = await client.post(f"/storage/{esca_id}/aggregate", json={"pipeline": []})
     assert response.status_code == 200
     assert response.json()["result"] == [{"res": 1}]
 
@@ -304,7 +304,7 @@ async def test_diff_docs_success(client, mock_db_session, mock_mongo):
     
     mock_mongo.get_payload.side_effect = [b'{"a": 1}', b'{"a": 2}']
     
-    response = await client.post(f"/esca/{id1}/diff", json={"other_id": str(id2)})
+    response = await client.post(f"/storage/{id1}/diff", json={"other_id": str(id2)})
     assert response.status_code == 200
     assert "diff" in response.json()
 
@@ -323,7 +323,7 @@ async def test_diff_docs_cross_tier(client, mock_db_session, mock_redis, mock_mo
     mock_redis.get_payload.return_value = b'{"a": 1}'
     mock_mongo.get_payload.return_value = b'{"a": 2}'
     
-    response = await client.post(f"/esca/{id1}/diff", json={"other_id": str(id2)})
+    response = await client.post(f"/storage/{id1}/diff", json={"other_id": str(id2)})
     assert response.status_code == 200
     data = response.json()
     assert len(data["diff"]) > 0
@@ -342,7 +342,7 @@ async def test_diff_docs_invalid_json(client, mock_db_session, mock_redis):
     
     mock_redis.get_payload.side_effect = [b'{"a": 1}', b'not json']
     
-    response = await client.post(f"/esca/{id1}/diff", json={"other_id": str(id2)})
+    response = await client.post(f"/storage/{id1}/diff", json={"other_id": str(id2)})
     assert response.status_code == 400
     assert "not valid JSON" in response.json()["detail"]
 
@@ -351,7 +351,7 @@ async def test_validate_data_not_found(client, mock_db_session):
     mock_result = MagicMock()
     mock_result.scalar_one_or_none.return_value = None
     mock_db_session.execute.return_value = mock_result
-    response = await client.post(f"/esca/{uuid.uuid4()}/validate", json={"schema": {}})
+    response = await client.post(f"/storage/{uuid.uuid4()}/validate", json={"schema": {}})
     assert response.status_code == 404
 
 @pytest.mark.asyncio
@@ -359,7 +359,7 @@ async def test_markdown_not_found(client, mock_db_session):
     mock_result = MagicMock()
     mock_result.scalar_one_or_none.return_value = None
     mock_db_session.execute.return_value = mock_result
-    response = await client.post(f"/esca/{uuid.uuid4()}/markdown", json={})
+    response = await client.post(f"/storage/{uuid.uuid4()}/markdown", json={})
     assert response.status_code == 404
 
 @pytest.mark.asyncio
@@ -367,7 +367,7 @@ async def test_url_not_found(client, mock_db_session):
     mock_result = MagicMock()
     mock_result.scalar_one_or_none.return_value = None
     mock_db_session.execute.return_value = mock_result
-    response = await client.get(f"/esca/{uuid.uuid4()}/url")
+    response = await client.get(f"/storage/{uuid.uuid4()}/url")
     assert response.status_code == 404
 
 @pytest.mark.asyncio
@@ -375,7 +375,7 @@ async def test_query_not_found(client, mock_db_session):
     mock_result = MagicMock()
     mock_result.scalar_one_or_none.return_value = None
     mock_db_session.execute.return_value = mock_result
-    response = await client.post(f"/esca/{uuid.uuid4()}/query", json={"sql": ""})
+    response = await client.post(f"/storage/{uuid.uuid4()}/query", json={"sql": ""})
     assert response.status_code == 404
 
 @pytest.mark.asyncio
@@ -383,7 +383,7 @@ async def test_patch_not_found(client, mock_db_session):
     mock_result = MagicMock()
     mock_result.scalar_one_or_none.return_value = None
     mock_db_session.execute.return_value = mock_result
-    response = await client.post(f"/esca/{uuid.uuid4()}/patch", json={"patch": {}})
+    response = await client.post(f"/storage/{uuid.uuid4()}/patch", json={"patch": {}})
     assert response.status_code == 404
 
 @pytest.mark.asyncio
@@ -391,7 +391,7 @@ async def test_aggregate_not_found(client, mock_db_session):
     mock_result = MagicMock()
     mock_result.scalar_one_or_none.return_value = None
     mock_db_session.execute.return_value = mock_result
-    response = await client.post(f"/esca/{uuid.uuid4()}/aggregate", json={"pipeline": []})
+    response = await client.post(f"/storage/{uuid.uuid4()}/aggregate", json={"pipeline": []})
     assert response.status_code == 404
 
 @pytest.mark.asyncio
@@ -413,7 +413,7 @@ async def test_get_data_without_api_key_success(client, mock_db_session, mock_re
     mock_db_session.execute.return_value = mock_result
     mock_redis.get_payload.return_value = b"shared data"
     
-    response = await client.get(f"/esca/{esca_id}")
+    response = await client.get(f"/storage/{esca_id}")
     
     assert response.status_code == 200
     assert response.content == b"shared data"
@@ -423,7 +423,7 @@ async def test_patch_data_without_api_key_fails(client, mock_db_session, mock_mo
     app.dependency_overrides.pop(get_current_api_key, None)
     
     esca_id = uuid.uuid4()
-    response = await client.post(f"/esca/{esca_id}/patch", json={"patch": {"": {"a": 1}}})
+    response = await client.post(f"/storage/{esca_id}/patch", json={"patch": {"": {"a": 1}}})
     
     # HTTPBearer returns 403 or our dependency returns 401
     assert response.status_code in [401, 403]
@@ -443,7 +443,7 @@ async def test_patch_data_wrong_project_fails(client, mock_db_session, mock_mong
     mock_result.scalar_one_or_none.return_value = None
     mock_db_session.execute.return_value = mock_result
     
-    response = await client.post(f"/esca/{esca_id}/patch", json={"patch": {"": {"a": 1}}})
+    response = await client.post(f"/storage/{esca_id}/patch", json={"patch": {"": {"a": 1}}})
     assert response.status_code == 404
 
 @pytest.mark.asyncio
@@ -459,7 +459,7 @@ async def test_copy_data_success(client, mock_db_session, mock_redis, mock_proje
     
     mock_redis.get_payload.return_value = b"data to copy"
     
-    response = await client.post(f"/esca/{esca_id}/copy")
+    response = await client.post(f"/storage/{esca_id}/copy")
     assert response.status_code == 200
     assert "esca_id" in response.json()
     assert response.json()["tier"] == "redis"
@@ -479,7 +479,7 @@ async def test_save_data_no_tiers_available(client, mock_db_session, mock_projec
     mock_db_session.execute.return_value = mock_result
     
     payload = b"test payload"
-    response = await client.post("/esca/save", content=payload)
+    response = await client.post("/storage/save", content=payload)
     
     assert response.status_code == 500
     assert "No storage tiers available" in response.json()["detail"]
@@ -501,7 +501,7 @@ async def test_patch_data_mongo_disabled(client, mock_db_session):
     mock_result.scalar_one_or_none.return_value = pointer
     mock_db_session.execute.return_value = mock_result
     
-    response = await client.post(f"/esca/{esca_id}/patch", json={"patch": {"": {"a": 1}}})
+    response = await client.post(f"/storage/{esca_id}/patch", json={"patch": {"": {"a": 1}}})
     
     assert response.status_code == 400
     assert "disabled" in response.json()["detail"].lower()
@@ -521,7 +521,7 @@ async def test_copy_data_tier_disabled(client, mock_db_session, mock_project, mo
     mock_db_session.execute.return_value = mock_result
     
     # Since we need to get original payload to copy, wait... get_payload_from_tier will return None because mongo is disabled
-    response = await client.post(f"/esca/{esca_id}/copy")
+    response = await client.post(f"/storage/{esca_id}/copy")
     
     # physical payload not found
     assert response.status_code == 404

@@ -4,7 +4,7 @@
  */
 
 export interface paths {
-    "/esca/save": {
+    "/storage/save": {
         parameters: {
             query?: never;
             header?: never;
@@ -14,14 +14,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** Save Data */
-        post: operations["save_data_esca_save_post"];
+        post: operations["save_data_storage_save_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/esca/{esca_id}": {
+    "/storage/{esca_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -29,7 +29,7 @@ export interface paths {
             cookie?: never;
         };
         /** Get Data */
-        get: operations["get_data_esca__esca_id__get"];
+        get: operations["get_data_storage__esca_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -38,7 +38,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/esca/{esca_id}/url": {
+    "/storage/{esca_id}/url": {
         parameters: {
             query?: never;
             header?: never;
@@ -46,7 +46,7 @@ export interface paths {
             cookie?: never;
         };
         /** Get Presigned Url */
-        get: operations["get_presigned_url_esca__esca_id__url_get"];
+        get: operations["get_presigned_url_storage__esca_id__url_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -55,7 +55,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/esca/{esca_id}/query": {
+    "/storage/{esca_id}/query": {
         parameters: {
             query?: never;
             header?: never;
@@ -65,14 +65,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** Query Data */
-        post: operations["query_data_esca__esca_id__query_post"];
+        post: operations["query_data_storage__esca_id__query_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/esca/{esca_id}/profile": {
+    "/storage/{esca_id}/profile": {
         parameters: {
             query?: never;
             header?: never;
@@ -80,7 +80,7 @@ export interface paths {
             cookie?: never;
         };
         /** Profile Data */
-        get: operations["profile_data_esca__esca_id__profile_get"];
+        get: operations["profile_data_storage__esca_id__profile_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -89,7 +89,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/esca/{esca_id}/search": {
+    "/storage/{esca_id}/search": {
         parameters: {
             query?: never;
             header?: never;
@@ -99,14 +99,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** Search Data */
-        post: operations["search_data_esca__esca_id__search_post"];
+        post: operations["search_data_storage__esca_id__search_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/esca/{esca_id}/project": {
+    "/storage/{esca_id}/project": {
         parameters: {
             query?: never;
             header?: never;
@@ -116,14 +116,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** Project Data */
-        post: operations["project_data_esca__esca_id__project_post"];
+        post: operations["project_data_storage__esca_id__project_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/esca/{esca_id}/patch": {
+    "/storage/{esca_id}/patch": {
         parameters: {
             query?: never;
             header?: never;
@@ -133,14 +133,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** Patch Data */
-        post: operations["patch_data_esca__esca_id__patch_post"];
+        post: operations["patch_data_storage__esca_id__patch_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/esca/{esca_id}/slice": {
+    "/storage/{esca_id}/slice": {
         parameters: {
             query?: never;
             header?: never;
@@ -150,14 +150,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** Slice Data */
-        post: operations["slice_data_esca__esca_id__slice_post"];
+        post: operations["slice_data_storage__esca_id__slice_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/esca/{esca_id}/aggregate": {
+    "/storage/{esca_id}/aggregate": {
         parameters: {
             query?: never;
             header?: never;
@@ -167,14 +167,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** Aggregate Data */
-        post: operations["aggregate_data_esca__esca_id__aggregate_post"];
+        post: operations["aggregate_data_storage__esca_id__aggregate_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/esca/{esca_id}/validate": {
+    "/storage/{esca_id}/validate": {
         parameters: {
             query?: never;
             header?: never;
@@ -184,14 +184,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** Validate Data */
-        post: operations["validate_data_esca__esca_id__validate_post"];
+        post: operations["validate_data_storage__esca_id__validate_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/esca/{esca_id}/markdown": {
+    "/storage/{esca_id}/markdown": {
         parameters: {
             query?: never;
             header?: never;
@@ -201,14 +201,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** To Markdown */
-        post: operations["to_markdown_esca__esca_id__markdown_post"];
+        post: operations["to_markdown_storage__esca_id__markdown_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/esca/{esca_id}/diff": {
+    "/storage/{esca_id}/diff": {
         parameters: {
             query?: never;
             header?: never;
@@ -218,7 +218,24 @@ export interface paths {
         get?: never;
         put?: never;
         /** Diff Docs */
-        post: operations["diff_docs_esca__esca_id__diff_post"];
+        post: operations["diff_docs_storage__esca_id__diff_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/storage/{esca_id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Copy Data */
+        post: operations["copy_data_storage__esca_id__copy_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -435,6 +452,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/users/projects/{project_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Project Members */
+        get: operations["list_project_members_users_projects__project_id__members_get"];
+        put?: never;
+        /** Add Project Member */
+        post: operations["add_project_member_users_projects__project_id__members_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/projects/{project_id}/members/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Project Member */
+        delete: operations["remove_project_member_users_projects__project_id__members__user_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/users/{user_id}": {
         parameters: {
             query?: never;
@@ -450,6 +502,57 @@ export interface paths {
         head?: never;
         /** Update User */
         patch: operations["update_user_users__user_id__patch"];
+        trace?: never;
+    };
+    "/auth/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Auth Config */
+        get: operations["get_auth_config_auth_config_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/login/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Login */
+        get: operations["login_login__provider__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/callback/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Auth Callback */
+        get: operations["auth_callback_auth_callback__provider__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
 }
@@ -468,6 +571,8 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
+            /** User Id */
+            user_id?: string | null;
             /** Key Hash */
             key_hash: string;
             /**
@@ -561,28 +666,6 @@ export interface components {
             /** S3 Error */
             s3_error?: string | null;
         };
-        /** Project */
-        Project: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id?: string;
-            /** Name */
-            name: string;
-            /**
-             * Quota Bytes
-             * @default 1073741824
-             */
-            quota_bytes: number;
-            /** Retention Hours */
-            retention_hours?: number | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at?: string;
-        };
         /** ProjectCreate */
         ProjectCreate: {
             /** Name */
@@ -595,6 +678,29 @@ export interface components {
             /** Retention Hours */
             retention_hours?: number | null;
         };
+        /** ProjectMemberRead */
+        ProjectMemberRead: {
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /** Email */
+            email: string;
+            /** Full Name */
+            full_name: string | null;
+            role: components["schemas"]["ProjectRole"];
+            /**
+             * Added At
+             * Format: date-time
+             */
+            added_at: string;
+        };
+        /**
+         * ProjectRole
+         * @enum {string}
+         */
+        ProjectRole: "manager" | "developer" | "guest";
         /** ProjectStats */
         ProjectStats: {
             /**
@@ -616,6 +722,31 @@ export interface components {
             /** Retention Hours */
             retention_hours?: number | null;
         };
+        /** ProjectWithRole */
+        ProjectWithRole: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Quota Bytes */
+            quota_bytes: number;
+            /** Retention Hours */
+            retention_hours?: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            role: components["schemas"]["ProjectRole"];
+            /**
+             * Used Bytes
+             * @default 0
+             */
+            used_bytes: number;
+        };
         /** StatsResponse */
         StatsResponse: {
             /** Total Projects */
@@ -631,19 +762,6 @@ export interface components {
             /** Projects By Usage */
             projects_by_usage: components["schemas"]["ProjectStats"][];
         };
-        /** ValidationError */
-        ValidationError: {
-            /** Location */
-            loc: (string | number)[];
-            /** Message */
-            msg: string;
-            /** Error Type */
-            type: string;
-            /** Input */
-            input?: unknown;
-            /** Context */
-            ctx?: Record<string, never>;
-        };
         /** UserRead */
         UserRead: {
             /**
@@ -654,7 +772,7 @@ export interface components {
             /** Email */
             email: string;
             /** Full Name */
-            full_name?: string | null;
+            full_name: string | null;
             /** Is Admin */
             is_admin: boolean;
             /** Provider */
@@ -670,29 +788,19 @@ export interface components {
             /** Is Admin */
             is_admin: boolean;
         };
-        /** ProjectMemberRead */
-        ProjectMemberRead: {
-            /**
-             * User Id
-             * Format: uuid
-             */
-            user_id: string;
-            /** Email */
-            email: string;
-            /** Full Name */
-            full_name?: string | null;
-            role: components["schemas"]["ProjectRole"];
-            /**
-             * Added At
-             * Format: date-time
-             */
-            added_at: string;
+        /** ValidationError */
+        ValidationError: {
+            /** Location */
+            loc: (string | number)[];
+            /** Message */
+            msg: string;
+            /** Error Type */
+            type: string;
+            /** Input */
+            input?: unknown;
+            /** Context */
+            ctx?: Record<string, never>;
         };
-        /**
-         * ProjectRole
-         * @enum {string}
-         */
-        ProjectRole: "manager" | "developer" | "guest";
     };
     responses: never;
     parameters: never;
@@ -702,7 +810,7 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    save_data_esca_save_post: {
+    save_data_storage_save_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -722,7 +830,7 @@ export interface operations {
             };
         };
     };
-    get_data_esca__esca_id__get: {
+    get_data_storage__esca_id__get: {
         parameters: {
             query?: never;
             header?: never;
@@ -753,7 +861,7 @@ export interface operations {
             };
         };
     };
-    get_presigned_url_esca__esca_id__url_get: {
+    get_presigned_url_storage__esca_id__url_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -784,7 +892,7 @@ export interface operations {
             };
         };
     };
-    query_data_esca__esca_id__query_post: {
+    query_data_storage__esca_id__query_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -821,7 +929,7 @@ export interface operations {
             };
         };
     };
-    profile_data_esca__esca_id__profile_get: {
+    profile_data_storage__esca_id__profile_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -852,7 +960,7 @@ export interface operations {
             };
         };
     };
-    search_data_esca__esca_id__search_post: {
+    search_data_storage__esca_id__search_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -889,7 +997,7 @@ export interface operations {
             };
         };
     };
-    project_data_esca__esca_id__project_post: {
+    project_data_storage__esca_id__project_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -926,7 +1034,7 @@ export interface operations {
             };
         };
     };
-    patch_data_esca__esca_id__patch_post: {
+    patch_data_storage__esca_id__patch_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -963,7 +1071,7 @@ export interface operations {
             };
         };
     };
-    slice_data_esca__esca_id__slice_post: {
+    slice_data_storage__esca_id__slice_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -1000,7 +1108,7 @@ export interface operations {
             };
         };
     };
-    aggregate_data_esca__esca_id__aggregate_post: {
+    aggregate_data_storage__esca_id__aggregate_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -1037,7 +1145,7 @@ export interface operations {
             };
         };
     };
-    validate_data_esca__esca_id__validate_post: {
+    validate_data_storage__esca_id__validate_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -1074,7 +1182,7 @@ export interface operations {
             };
         };
     };
-    to_markdown_esca__esca_id__markdown_post: {
+    to_markdown_storage__esca_id__markdown_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -1111,7 +1219,7 @@ export interface operations {
             };
         };
     };
-    diff_docs_esca__esca_id__diff_post: {
+    diff_docs_storage__esca_id__diff_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -1127,6 +1235,37 @@ export interface operations {
                 };
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    copy_data_storage__esca_id__copy_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                esca_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -1150,7 +1289,9 @@ export interface operations {
     };
     list_projects_mgmt_projects_get: {
         parameters: {
-            query?: never;
+            query?: {
+                token?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1163,14 +1304,25 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Project"][];
+                    "application/json": components["schemas"]["ProjectWithRole"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
     };
     create_project_mgmt_projects_post: {
         parameters: {
-            query?: never;
+            query?: {
+                token?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1203,7 +1355,9 @@ export interface operations {
     };
     delete_project_mgmt_projects__project_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                token?: string | null;
+            };
             header?: never;
             path: {
                 project_id: string;
@@ -1234,7 +1388,9 @@ export interface operations {
     };
     update_project_mgmt_projects__project_id__patch: {
         parameters: {
-            query?: never;
+            query?: {
+                token?: string | null;
+            };
             header?: never;
             path: {
                 project_id: string;
@@ -1271,6 +1427,7 @@ export interface operations {
         parameters: {
             query?: {
                 project_id?: string | null;
+                token?: string | null;
             };
             header?: never;
             path?: never;
@@ -1300,7 +1457,9 @@ export interface operations {
     };
     create_key_mgmt_keys_post: {
         parameters: {
-            query?: never;
+            query?: {
+                token?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1333,7 +1492,9 @@ export interface operations {
     };
     delete_key_mgmt_keys__key_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                token?: string | null;
+            };
             header?: never;
             path: {
                 key_id: string;
@@ -1364,7 +1525,9 @@ export interface operations {
     };
     get_stats_mgmt_stats_get: {
         parameters: {
-            query?: never;
+            query?: {
+                token?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1380,11 +1543,22 @@ export interface operations {
                     "application/json": components["schemas"]["StatsResponse"];
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     get_health_mgmt_health_get: {
         parameters: {
-            query?: never;
+            query?: {
+                token?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1400,12 +1574,23 @@ export interface operations {
                     "application/json": components["schemas"]["HealthResponse"];
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     list_pointers_mgmt_pointers_get: {
         parameters: {
             query?: {
                 project_id?: string[];
+                limit?: number | null;
+                token?: string | null;
             };
             header?: never;
             path?: never;
@@ -1435,7 +1620,9 @@ export interface operations {
     };
     download_pointer_mgmt_pointers__esca_id__download_get: {
         parameters: {
-            query?: never;
+            query?: {
+                token?: string | null;
+            };
             header?: never;
             path: {
                 esca_id: string;
@@ -1466,7 +1653,9 @@ export interface operations {
     };
     delete_pointer_mgmt_pointers__esca_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                token?: string | null;
+            };
             header?: never;
             path: {
                 esca_id: string;
@@ -1497,7 +1686,9 @@ export interface operations {
     };
     cleanup_expired_data_mgmt_cleanup_post: {
         parameters: {
-            query?: never;
+            query?: {
+                token?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1513,11 +1704,22 @@ export interface operations {
                     "application/json": components["schemas"]["CleanupResponse"];
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     get_me_users_me_get: {
         parameters: {
-            query?: never;
+            query?: {
+                token?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1533,11 +1735,22 @@ export interface operations {
                     "application/json": components["schemas"]["UserRead"];
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     list_users_users_users_get: {
         parameters: {
-            query?: never;
+            query?: {
+                token?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1553,11 +1766,124 @@ export interface operations {
                     "application/json": components["schemas"]["UserRead"][];
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_project_members_users_projects__project_id__members_get: {
+        parameters: {
+            query?: {
+                token?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectMemberRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_project_member_users_projects__project_id__members_post: {
+        parameters: {
+            query: {
+                email: string;
+                role?: components["schemas"]["ProjectRole"];
+                token?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_project_member_users_projects__project_id__members__user_id__delete: {
+        parameters: {
+            query?: {
+                token?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     update_user_users__user_id__patch: {
         parameters: {
-            query?: never;
+            query?: {
+                token?: string | null;
+            };
             header?: never;
             path: {
                 user_id: string;
@@ -1577,6 +1903,97 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_auth_config_auth_config_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    login_login__provider__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    auth_callback_auth_callback__provider__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -1,9 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { Search, ChevronDown, X, Check } from 'lucide-react'
 
-import type { components } from '../api/schema'
-
-type Project = components['schemas']['Project']
+import type { Project } from '../api/types'
 
 interface ProjectMultiSelectProps {
   projects: Project[]

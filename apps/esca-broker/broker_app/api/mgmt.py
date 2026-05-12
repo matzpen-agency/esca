@@ -4,7 +4,8 @@ from sqlmodel import select
 from broker_app.api.deps import get_db, get_redis, get_mongo, get_s3
 from esca_core.models import Project, ApiKey, EscaPointer, ProjectMember, ProjectRole, User
 from broker_app.api.logic import get_payload_from_tier
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
+from typing import Annotated
 from sqlalchemy import func
 import uuid
 import secrets
@@ -17,22 +18,29 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter()
+router = APIRouter(tags=["Management"])
 
 # --- Schemas ---
 
 class ProjectCreate(BaseModel):
     name: str
-    quota_bytes: int = 1073741824  # 1GB default
+    quota_bytes: Annotated[int, Field(gt=0)] = 1073741824  # 1GB default
     retention_hours: int | None = None
 
 class ProjectUpdate(BaseModel):
     name: str | None = None
-    quota_bytes: int | None = None
+    quota_bytes: Annotated[int | None, Field(gt=0)] = None
     retention_hours: int | None = None
 
 class ProjectWithRole(Project):
     role: ProjectRole
+    used_bytes: int = 0
+    
+    # Explicitly mark these as required for the API response
+    id: uuid.UUID
+    name: str
+    quota_bytes: int
+    created_at: datetime
 
 
 class ApiKeyCreate(BaseModel):
@@ -40,15 +48,14 @@ class ApiKeyCreate(BaseModel):
     label: str = "Default Key"
 
 class ApiKeyResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: uuid.UUID
     project_id: uuid.UUID
     label: str
     is_active: bool
     created_at: str
     last_used: str | None = None
-    
-    class Config:
-        from_attributes = True
 
 class ProjectStats(BaseModel):
     id: uuid.UUID
@@ -86,15 +93,22 @@ async def list_projects(
 ):
     if user.is_admin:
         # Admins see all projects and have MANAGER role for all
-        stmt = select(Project).order_by(Project.name)
+        stmt = select(Project, func.sum(EscaPointer.size_bytes).label("used_bytes")) \
+            .join(EscaPointer, Project.id == EscaPointer.project_id, isouter=True) \
+            .group_by(Project.id) \
+            .order_by(Project.name)
         result = await db.execute(stmt)
-        projects = result.scalars().all()
-        return [ProjectWithRole(**p.model_dump(), role=ProjectRole.MANAGER) for p in projects]
+        return [ProjectWithRole(**p.model_dump(), role=ProjectRole.MANAGER, used_bytes=int(used or 0)) for p, used in result.all()]
     else:
         # Regular users see projects they are members of
-        stmt = select(Project, ProjectMember.role).join(ProjectMember).where(ProjectMember.user_id == user.id).order_by(Project.name)
+        stmt = select(Project, func.sum(EscaPointer.size_bytes).label("used_bytes"), ProjectMember.role) \
+            .join(ProjectMember) \
+            .join(EscaPointer, Project.id == EscaPointer.project_id, isouter=True) \
+            .where(ProjectMember.user_id == user.id) \
+            .group_by(Project.id, ProjectMember.role) \
+            .order_by(Project.name)
         result = await db.execute(stmt)
-        return [ProjectWithRole(**p.model_dump(), role=role) for p, role in result.all()]
+        return [ProjectWithRole(**p.model_dump(), role=role, used_bytes=int(used or 0)) for p, used, role in result.all()]
 
 @router.post("/projects")
 async def create_project(

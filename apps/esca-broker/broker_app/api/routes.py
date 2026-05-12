@@ -10,7 +10,7 @@ import json
 from esca_core.utils import validate_json_schema, json_to_markdown, json_diff
 from broker_app.api.logic import get_payload_from_tier
 
-router = APIRouter()
+router = APIRouter(tags=["Storage"])
 
 @router.post("/save")
 async def save_data(

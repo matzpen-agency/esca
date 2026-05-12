@@ -26,7 +26,7 @@ async def client(mock_db_session, mock_redis, mock_mongo, mock_s3):
 async def test_list_projects(client, mock_db_session):
     projects = [Project(id=uuid.uuid4(), name="P1"), Project(id=uuid.uuid4(), name="P2")]
     mock_result = MagicMock()
-    mock_result.scalars.return_value.all.return_value = projects
+    mock_result.all.return_value = [(projects[0], 0), (projects[1], 0)]
     mock_db_session.execute.return_value = mock_result
     
     response = await client.get("/mgmt/projects")
