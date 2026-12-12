@@ -5,6 +5,7 @@ from broker_app.api.deps import get_db, get_redis, get_mongo, get_s3
 from broker_app.api.auth import get_current_api_key, get_optional_api_key
 from esca_core.models import ApiKey, EscaPointer, Project
 from typing import Optional
+from datetime import datetime, timedelta, timezone
 import uuid
 import json
 from esca_core.utils import validate_json_schema, json_to_markdown, json_diff
@@ -23,7 +24,8 @@ async def save_data(
 ):
     payload: bytes = await request.body()
     size_bytes = len(payload)
-    
+    content_type, ttl_seconds, meta = _parse_save_headers(request)
+
     stmt = select(Project).where(Project.id == api_key.project_id)
     project_result = await db.execute(stmt)
     project = project_result.scalar_one_or_none()
@@ -32,6 +34,8 @@ async def save_data(
 
     if size_bytes > project.quota_bytes:
         raise HTTPException(status_code=413, detail="Payload exceeds project hard quota limit")
+
+    expires_at = _expiry(ttl_seconds, project.retention_hours)
 
     esca_id = uuid.uuid4()
     key_path = str(esca_id)
@@ -55,12 +59,60 @@ async def save_data(
         project_id=project.id,
         tier=tier,
         physical_location=key_path,
-        size_bytes=size_bytes
+        size_bytes=size_bytes,
+        content_type=content_type,
+        expires_at=expires_at,
+        meta=meta,
     )
     db.add(pointer)
     await db.commit()
-    
-    return {"esca_id": str(esca_id), "tier": tier, "size_bytes": size_bytes}
+
+    return {
+        "esca_id": str(esca_id),
+        "tier": tier,
+        "size_bytes": size_bytes,
+        "content_type": content_type,
+        "expires_at": expires_at.isoformat() + "Z" if expires_at else None,
+    }
+
+
+MAX_META_BYTES = 4096
+
+
+def _parse_save_headers(request: Request) -> tuple[str, Optional[int], dict]:
+    """Content type, TTL and provenance metadata a caller may attach to a save."""
+    content_type = request.headers.get("content-type") or "application/octet-stream"
+
+    ttl_header = request.headers.get("x-esca-ttl-seconds")
+    ttl_seconds = None
+    if ttl_header is not None:
+        if not ttl_header.isdigit() or int(ttl_header) <= 0:
+            raise HTTPException(status_code=400, detail="X-Esca-TTL-Seconds must be a positive integer")
+        ttl_seconds = int(ttl_header)
+
+    meta_header = request.headers.get("x-esca-meta")
+    meta = {}
+    if meta_header is not None:
+        if len(meta_header.encode()) > MAX_META_BYTES:
+            raise HTTPException(status_code=400, detail=f"X-Esca-Meta must be at most {MAX_META_BYTES} bytes")
+        try:
+            meta = json.loads(meta_header)
+        except json.JSONDecodeError:
+            meta = None
+        if not isinstance(meta, dict):
+            raise HTTPException(status_code=400, detail="X-Esca-Meta must be a JSON object")
+    return content_type, ttl_seconds, meta
+
+
+def _expiry(ttl_seconds: Optional[int], retention_hours: Optional[int]) -> Optional[datetime]:
+    """The earlier of the caller's TTL and the project's retention, if either is set."""
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    candidates = []
+    if ttl_seconds is not None:
+        candidates.append(now + timedelta(seconds=ttl_seconds))
+    if retention_hours is not None:
+        candidates.append(now + timedelta(hours=retention_hours))
+    return min(candidates) if candidates else None
 
 @router.get("/{esca_id}")
 async def get_data(
@@ -81,7 +133,7 @@ async def get_data(
     if data is None:
         raise HTTPException(status_code=404, detail="Physical payload not found")
 
-    return Response(content=data, media_type="application/octet-stream")
+    return Response(content=data, media_type=pointer.content_type or "application/octet-stream")
 @router.get("/{esca_id}/url")
 async def get_presigned_url(
     esca_id: uuid.UUID,
@@ -360,7 +412,10 @@ async def copy_data(
         project_id=project.id,
         tier=pointer.tier,
         physical_location=new_key_path,
-        size_bytes=pointer.size_bytes
+        size_bytes=pointer.size_bytes,
+        content_type=pointer.content_type,
+        expires_at=pointer.expires_at,
+        meta=pointer.meta,
     )
     db.add(new_pointer)
     await db.commit()
@@ -379,4 +434,7 @@ async def _get_pointer(esca_id: uuid.UUID, api_key: Optional[ApiKey], db: AsyncS
     pointer = result.scalar_one_or_none()
     if not pointer:
         raise HTTPException(status_code=404, detail="Pointer not found")
+    # Expired but not yet purged: distinct from 404 so callers know to regenerate the data.
+    if pointer.expires_at is not None and pointer.expires_at <= datetime.now(timezone.utc).replace(tzinfo=None):
+        raise HTTPException(status_code=410, detail="Pointer expired")
     return pointer

@@ -1,8 +1,8 @@
 import uuid
-from typing import Optional
+from typing import Any, Optional
 from datetime import datetime
 from sqlmodel import Field, SQLModel, Column
-from sqlalchemy import BigInteger
+from sqlalchemy import JSON, BigInteger
 from datetime import timezone
 from enum import Enum
 
@@ -53,6 +53,11 @@ class EscaPointer(SQLModel, table=True):
     physical_location: str = Field()  # Key/Path to object
     size_bytes: int = Field(default=0, sa_column=Column(BigInteger))
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+    content_type: str = Field(default="application/octet-stream")
+    # None = kept until the project's retention policy (if any) purges it.
+    expires_at: Optional[datetime] = Field(default=None, index=True)
+    # Caller-supplied provenance (e.g. source tool, trace id); small, never the payload.
+    meta: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False, server_default="{}"))
 
 # --- API Schemas ---
 

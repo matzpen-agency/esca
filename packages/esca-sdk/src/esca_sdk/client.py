@@ -1,3 +1,4 @@
+import json
 import httpx
 from typing import Union, List, Dict, Optional, Any
 
@@ -24,18 +25,35 @@ class EscaClient:
             verify=self.verify_ssl
         )
         
-    async def save_data(self, payload: bytes) -> Dict[str, str]:
+    async def save_data(
+        self,
+        payload: bytes,
+        content_type: Optional[str] = None,
+        ttl_seconds: Optional[int] = None,
+        meta: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
         """
-        Saves raw binary data to the Esca Broker. 
+        Saves raw binary data to the Esca Broker.
         The broker will automatically determine the optimal storage tier (Redis, MongoDB, or S3).
 
         Args:
             payload: The raw bytes to be stored.
+            content_type: Media type of the payload (e.g. 'application/json'); returned on load.
+            ttl_seconds: Expire the pointer after this many seconds (capped by project retention).
+            meta: Small JSON-serializable provenance dict (at most 4 KB), e.g. the source tool.
 
         Returns:
-            A dictionary containing the 'esca_id' and the assigned storage 'tier'.
+            A dictionary containing the 'esca_id', the assigned storage 'tier', 'size_bytes',
+            'content_type' and 'expires_at' (ISO 8601, or None).
         """
-        response = await self.client.post("/storage/save", content=payload)
+        headers = {}
+        if content_type:
+            headers["Content-Type"] = content_type
+        if ttl_seconds is not None:
+            headers["X-Esca-TTL-Seconds"] = str(ttl_seconds)
+        if meta:
+            headers["X-Esca-Meta"] = json.dumps(meta, separators=(",", ":"))
+        response = await self.client.post("/storage/save", content=payload, headers=headers)
         response.raise_for_status()
         return response.json()
         

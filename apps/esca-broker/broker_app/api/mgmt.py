@@ -523,32 +523,39 @@ async def run_data_purge(db, redis, mongo, s3):
     
     total_cleaned = 0
     now = datetime.now(timezone.utc).replace(tzinfo=None)
-    
+    expired_pointers = {}
+
     for project in projects:
         cutoff = now - timedelta(hours=project.retention_hours)
-        
+
         # Find expired pointers for this project
         pointer_stmt = select(EscaPointer).where(
             EscaPointer.project_id == project.id,
             EscaPointer.created_at < cutoff
         )
         pointer_result = await db.execute(pointer_stmt)
-        expired_pointers = pointer_result.scalars().all()
+        for pointer in pointer_result.scalars().all():
+            expired_pointers[pointer.esca_id] = pointer
+
+    # Pointers saved with a TTL, in any project.
+    ttl_result = await db.execute(select(EscaPointer).where(EscaPointer.expires_at < now))
+    for pointer in ttl_result.scalars().all():
+        expired_pointers[pointer.esca_id] = pointer
+
+    for pointer in expired_pointers.values():
+        try:
+            if pointer.tier == "redis" and redis:
+                await redis.delete_payload(pointer.physical_location)
+            elif pointer.tier == "mongo" and mongo:
+                await mongo.delete_payload(pointer.physical_location)
+            elif pointer.tier == "s3" and s3:
+                await s3.delete_payload(pointer.physical_location)
+        except Exception as e:
+            print(f"Batch cleanup warning: Failed to delete physical payload {pointer.physical_location}: {e}")
         
-        for pointer in expired_pointers:
-            try:
-                if pointer.tier == "redis" and redis:
-                    await redis.delete_payload(pointer.physical_location)
-                elif pointer.tier == "mongo" and mongo:
-                    await mongo.delete_payload(pointer.physical_location)
-                elif pointer.tier == "s3" and s3:
-                    await s3.delete_payload(pointer.physical_location)
-            except Exception as e:
-                print(f"Batch cleanup warning: Failed to delete physical payload {pointer.physical_location}: {e}")
-            
-            await db.delete(pointer)
-            total_cleaned += 1
-            
+        await db.delete(pointer)
+        total_cleaned += 1
+        
     await db.commit()
     return total_cleaned
 

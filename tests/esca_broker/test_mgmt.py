@@ -154,13 +154,29 @@ async def test_cleanup_expired_data_multi_tier(client, mock_db_session, mock_red
     p2 = EscaPointer(esca_id=uuid.uuid4(), project_id=project.id, tier="mongo", physical_location="m1")
     
     mock_result = MagicMock()
-    mock_result.scalars.return_value.all.side_effect = [[project], [p1, p2]]
+    # projects with retention, their old pointers, pointers past their TTL
+    mock_result.scalars.return_value.all.side_effect = [[project], [p1, p2], []]
     mock_db_session.execute.return_value = mock_result
-    
+
     response = await client.post("/mgmt/cleanup")
     assert response.json()["cleaned_count"] == 2
     mock_redis.delete_payload.assert_called_once_with("r1")
     mock_mongo.delete_payload.assert_called_once_with("m1")
+
+@pytest.mark.asyncio
+async def test_cleanup_purges_ttl_expired_pointers_once(client, mock_db_session, mock_redis):
+    project = Project(id=uuid.uuid4(), retention_hours=24)
+    by_retention = EscaPointer(esca_id=uuid.uuid4(), project_id=project.id, tier="redis", physical_location="r1")
+    by_ttl = EscaPointer(esca_id=uuid.uuid4(), project_id=uuid.uuid4(), tier="redis", physical_location="r2")
+
+    mock_result = MagicMock()
+    # by_retention is also past its TTL; it must be deleted once.
+    mock_result.scalars.return_value.all.side_effect = [[project], [by_retention], [by_retention, by_ttl]]
+    mock_db_session.execute.return_value = mock_result
+
+    response = await client.post("/mgmt/cleanup")
+    assert response.json()["cleaned_count"] == 2
+    assert sorted(c.args[0] for c in mock_redis.delete_payload.call_args_list) == ["r1", "r2"]
 
 @pytest.mark.asyncio
 async def test_update_project_not_found(client, mock_db_session):

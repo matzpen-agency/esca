@@ -3,6 +3,7 @@ import pytest_asyncio
 from httpx import AsyncClient, ASGITransport
 from unittest.mock import AsyncMock, MagicMock, patch
 import uuid
+from datetime import datetime, timedelta, timezone
 import json
 from broker_app.main import app
 from broker_app.api.deps import get_db, get_redis, get_mongo, get_s3
@@ -528,3 +529,88 @@ async def test_copy_data_tier_disabled(client, mock_db_session, mock_project, mo
     assert "Original physical payload not found" in response.json()["detail"]
     
     app.dependency_overrides.pop(get_mongo, None)
+
+
+def _project_lookup(mock_db_session, project):
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = project
+    mock_db_session.execute.return_value = mock_result
+
+
+@pytest.mark.asyncio
+async def test_save_records_content_type_ttl_and_meta(client, mock_db_session, mock_project):
+    _project_lookup(mock_db_session, mock_project)
+
+    response = await client.post(
+        "/storage/save",
+        content=b'{"a": 1}',
+        headers={"Content-Type": "application/json", "X-Esca-TTL-Seconds": "3600", "X-Esca-Meta": '{"source_tool": "list_orders"}'},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["content_type"] == "application/json"
+    assert body["expires_at"].endswith("Z")
+    pointer = mock_db_session.add.call_args.args[0]
+    assert pointer.content_type == "application/json"
+    assert pointer.meta == {"source_tool": "list_orders"}
+    assert timedelta(minutes=59) < pointer.expires_at - datetime.now(timezone.utc).replace(tzinfo=None) <= timedelta(hours=1)
+
+
+@pytest.mark.asyncio
+async def test_save_without_headers_keeps_defaults(client, mock_db_session, mock_project):
+    _project_lookup(mock_db_session, mock_project)
+
+    response = await client.post("/storage/save", content=b"raw")
+
+    pointer = mock_db_session.add.call_args.args[0]
+    assert (pointer.content_type, pointer.expires_at, pointer.meta) == ("application/octet-stream", None, {})
+    assert response.json()["expires_at"] is None
+
+
+@pytest.mark.asyncio
+async def test_ttl_is_capped_by_project_retention(client, mock_db_session):
+    _project_lookup(mock_db_session, Project(id=TEST_PROJECT_ID, name="P", quota_bytes=10_000, retention_hours=1))
+
+    await client.post("/storage/save", content=b"x", headers={"X-Esca-TTL-Seconds": str(7 * 24 * 3600)})
+
+    pointer = mock_db_session.add.call_args.args[0]
+    assert pointer.expires_at - datetime.now(timezone.utc).replace(tzinfo=None) <= timedelta(hours=1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "headers",
+    [{"X-Esca-TTL-Seconds": "0"}, {"X-Esca-TTL-Seconds": "soon"}, {"X-Esca-Meta": "[1]"}, {"X-Esca-Meta": "{bad"}, {"X-Esca-Meta": json.dumps({"k": "v" * 5000})}],
+)
+async def test_save_rejects_bad_metadata_headers(client, mock_db_session, mock_project, headers):
+    _project_lookup(mock_db_session, mock_project)
+
+    response = await client.post("/storage/save", content=b"x", headers=headers)
+
+    assert response.status_code == 400
+    mock_db_session.add.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_get_returns_stored_content_type(client, mock_db_session, mock_redis):
+    pointer = EscaPointer(esca_id=uuid.uuid4(), project_id=TEST_PROJECT_ID, tier="redis", physical_location="k", content_type="text/csv")
+    _project_lookup(mock_db_session, pointer)
+    mock_redis.get_payload.return_value = b"a,b\n1,2\n"
+
+    response = await client.get(f"/storage/{pointer.esca_id}")
+
+    assert response.headers["content-type"].startswith("text/csv")
+
+
+@pytest.mark.asyncio
+async def test_expired_pointer_is_gone(client, mock_db_session):
+    pointer = EscaPointer(
+        esca_id=uuid.uuid4(), project_id=TEST_PROJECT_ID, tier="redis", physical_location="k",
+        expires_at=datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=1),
+    )
+    _project_lookup(mock_db_session, pointer)
+
+    response = await client.get(f"/storage/{pointer.esca_id}")
+
+    assert response.status_code == 410
