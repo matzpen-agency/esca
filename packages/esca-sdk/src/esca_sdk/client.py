@@ -266,6 +266,39 @@ class EscaClient:
         response.raise_for_status()
         return response.json()
 
+    # ── Tier-independent operations (work on every storage tier) ──────────────
+    # Errors raise httpx.HTTPStatusError; the response JSON's "detail" is
+    # {"code": ..., "message": ...} (e.g. PATH_NO_MATCH, INVALID_SQL, RESULT_TOO_LARGE).
+
+    async def describe(self, esca_id: str) -> Dict[str, Any]:
+        """Type, size, records path, record count and per-field statistics."""
+        return await self._op("GET", f"/storage/{esca_id}/describe")
+
+    async def select(self, esca_id: str, path: str = "$", max_bytes: int = 256_000) -> Any:
+        """The value at a JSONPath (a list of matches for wildcard/filter/slice paths)."""
+        return (await self._op("POST", f"/storage/{esca_id}/select", {"path": path, "max_bytes": max_bytes}))["value"]
+
+    async def peek(self, esca_id: str, path: Optional[str] = None, cursor: int = 0, limit: int = 50, max_bytes: int = 32_000) -> Dict[str, Any]:
+        """A page of items/entries/rows/lines that fits max_bytes, with next_cursor."""
+        return await self._op("POST", f"/storage/{esca_id}/peek", {"path": path, "cursor": cursor, "limit": limit, "max_bytes": max_bytes})
+
+    async def find(self, esca_id: str, pattern: str, path: Optional[str] = None, max_matches: int = 50) -> Dict[str, Any]:
+        """RE2 regular-expression matches with their locations."""
+        return await self._op("POST", f"/storage/{esca_id}/find", {"pattern": pattern, "path": path, "max_matches": max_matches})
+
+    async def sql(self, esca_id: str, sql: str, path: Optional[str] = None, max_rows: int = 200, max_bytes: int = 256_000) -> Dict[str, Any]:
+        """One read-only SELECT over the records as table `data`: {columns, rows, truncated, records_path}."""
+        return await self._op("POST", f"/storage/{esca_id}/sql", {"sql": sql, "path": path, "max_rows": max_rows, "max_bytes": max_bytes})
+
+    async def derive(self, esca_id: str, op: str, expression: Any, path: Optional[str] = None) -> Dict[str, Any]:
+        """Store the result of select/jmespath/json_patch/sql as a new pointer (parent unchanged)."""
+        return await self._op("POST", f"/storage/{esca_id}/derive", {"op": op, "expression": expression, "path": path})
+
+    async def _op(self, method: str, url: str, body: Optional[Dict[str, Any]] = None) -> Any:
+        response = await self.client.request(method, url, json=body)
+        response.raise_for_status()
+        return response.json()
+
     async def close(self) -> None:
         """
         Closes the underlying HTTP client and releases resources.

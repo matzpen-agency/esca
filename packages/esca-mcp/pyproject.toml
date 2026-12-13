@@ -1,7 +1,7 @@
 [project]
 name = "esca-mcp"
 version = "0.1.0"
-description = "Add your description here"
+description = "MCP server that lets agents keep large data in Esca instead of their context"
 readme = "README.md"
 authors = [
     { name = "elirazpevz", email = "elirazp@post.bgu.ac.il" }
@@ -11,6 +11,9 @@ dependencies = [
     "esca-sdk",
     "mcp>=1.27.0",
 ]
+
+[project.scripts]
+esca-mcp = "esca_mcp.server:main"
 
 [build-system]
 requires = ["uv_build>=0.9.5,<0.10.0"]

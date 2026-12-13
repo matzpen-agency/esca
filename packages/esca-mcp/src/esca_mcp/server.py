@@ -1,301 +1,266 @@
-import asyncio
-import os
-import json
-from typing import Any, Optional
-from mcp.server.models import InitializationOptions
-from mcp.server import NotificationOptions, Server
-from mcp.server.stdio import stdio_server
-import mcp.types as types
-from esca_sdk import EscaClient
+"""
+Esca MCP server: lets an agent keep large data out of its context.
 
-# Configuration
+The esca_* tools (save, describe, peek, query, search, transform, patch) share their
+names, arguments and semantics with the Esca tools of the Jarvis gateway, so one agent
+skill (skills/esca) covers both. They work on every storage tier and return bounded
+results; failures are MCP errors whose text is a typed esca_error. Older, tier-specific
+tools are still served for existing clients and say so in their descriptions.
+
+    esca-mcp                                   # stdio
+    esca-mcp --transport streamable-http --port 7020
+Configuration: ESCA_BROKER_URL, ESCA_API_KEY, ESCA_COMPUTE_URL.
+"""
+import argparse
+import json
+import os
+from typing import Annotated, Any, Literal
+
+import httpx
+from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp.exceptions import ToolError
+from pydantic import AfterValidator, Field
+
+from esca_sdk import EscaClient
+from esca_sdk.skill import instructions
+
+
 BROKER_URL = os.environ.get("ESCA_BROKER_URL", "http://localhost:8000")
 COMPUTE_URL = os.environ.get("ESCA_COMPUTE_URL", "http://localhost:8001")
 API_KEY = os.environ.get("ESCA_API_KEY", "")
 
-# Initialize client
 client = EscaClient(api_key=API_KEY, base_url=BROKER_URL)
+mcp = FastMCP("esca-mcp", instructions=instructions("direct"))
 
-server = Server("esca-mcp")
 
-@server.list_tools()
-async def handle_list_tools() -> list[types.Tool]:
-    """
-    List available tools for Esca integration.
-    """
-    return [
-        types.Tool(
-            name="esca_save_data",
-            description="Save a heavy payload (text or JSON) to Esca's tiered storage and get an Esca ID pointer.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "data": {"type": "string", "description": "The data content to save."},
-                },
-                "required": ["data"],
-            },
-        ),
-        types.Tool(
-            name="esca_load_head",
-            description="Retrieve the beginning or full content of a payload from Esca tiered storage using its ID.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "esca_id": {"type": "string", "description": "The unique Esca ID of the payload."},
-                },
-                "required": ["esca_id"],
-            },
-        ),
-        types.Tool(
-            name="esca_run_analysis",
-            description="Execute Python analysis code (e.g., Pandas) securely on a stored Esca payload.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "esca_id": {"type": "string", "description": "The target Esca ID for analysis."},
-                    "code": {"type": "string", "description": "The Python code to execute. Use get_data() to access the payload."},
-                },
-                "required": ["esca_id", "code"],
-            },
-        ),
-        types.Tool(
-            name="esca_sql_query",
-            description="Execute a SQL query against a Parquet or CSV file in S3. Returns aggregated results or specific rows.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "esca_id": {"type": "string", "description": "The Esca ID of the S3 file."},
-                    "sql": {"type": "string", "description": "The SQL query to run (use 'data' as the table name)."},
-                },
-                "required": ["esca_id", "sql"],
-            },
-        ),
-        types.Tool(
-            name="esca_profile_schema",
-            description="Get column names, types, and basic stats for a Parquet/CSV file in S3.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "esca_id": {"type": "string", "description": "The Esca ID of the S3 file."},
-                },
-                "required": ["esca_id"],
-            },
-        ),
-        types.Tool(
-            name="esca_regex_search",
-            description="Execute a Regex search against a large file in S3, returning only matching lines.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "esca_id": {"type": "string", "description": "The Esca ID of the target file."},
-                    "pattern": {"type": "string", "description": "The Regex pattern to search for."},
-                },
-                "required": ["esca_id", "pattern"],
-            },
-        ),
-        types.Tool(
-            name="esca_mongo_project",
-            description="Retrieve specific fields from a large JSON document using dot-notation.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "esca_id": {"type": "string", "description": "The Esca ID of the JSON document."},
-                    "fields": {"type": "array", "items": {"type": "string"}, "description": "List of fields to retrieve (e.g., ['profile.name'])."},
-                },
-                "required": ["esca_id", "fields"],
-            },
-        ),
-        types.Tool(
-            name="esca_mongo_patch",
-            description="Modify an existing JSON document in-place using MongoDB commands or JSON Patch.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "esca_id": {"type": "string", "description": "The Esca ID of the document."},
-                    "patch": {"type": "object", "description": "The update command (e.g., {'$set': {'key': 'val'}}) or JSON Patch array."},
-                },
-                "required": ["esca_id", "patch"],
-            },
-        ),
-        types.Tool(
-            name="esca_mongo_slice",
-            description="Retrieve a slice of a large array within a JSON document, optionally with a filter.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "esca_id": {"type": "string", "description": "The Esca ID of the document."},
-                    "field": {"type": "string", "description": "The array field to slice."},
-                    "start": {"type": "integer", "description": "Start index."},
-                    "end": {"type": "integer", "description": "End index."},
-                    "filter": {"type": "object", "description": "Optional MongoDB filter for array elements."},
-                },
-                "required": ["esca_id", "field"],
-            },
-        ),
-        types.Tool(
-            name="esca_mongo_aggregate",
-            description="Perform math or aggregation on JSON data using MongoDB's pipeline.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "esca_id": {"type": "string", "description": "The Esca ID of the document."},
-                    "pipeline": {"type": "array", "items": {"type": "object"}, "description": "The MongoDB aggregation pipeline."},
-                },
-                "required": ["esca_id", "pipeline"],
-            },
-        ),
-        types.Tool(
-            name="esca_validate_json",
-            description="Validate a JSON document against a strict JSON Schema.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "esca_id": {"type": "string", "description": "The Esca ID of the document."},
-                    "schema": {"type": "object", "description": "The JSON Schema to validate against."},
-                },
-                "required": ["esca_id", "schema"],
-            },
-        ),
-        types.Tool(
-            name="esca_json_to_markdown",
-            description="Convert a JSON array or document to a clean Markdown table.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "esca_id": {"type": "string", "description": "The Esca ID of the document."},
-                    "fields": {"type": "array", "items": {"type": "string"}, "description": "Optional fields to include in the table."},
-                },
-                "required": ["esca_id"],
-            },
-        ),
-        types.Tool(
-            name="esca_json_diff",
-            description="Compare two JSON documents and return a summary of changes.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "esca_id": {"type": "string", "description": "The first document ID."},
-                    "other_id": {"type": "string", "description": "The second document ID."},
-                },
-                "required": ["esca_id", "other_id"],
-            },
-        ),
-        types.Tool(
-            name="esca_copy_pointer",
-            description="Copy a read-only Esca pointer into your own project so you can modify it. Use this if you get a permissions error when trying to write.",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "esca_id": {"type": "string", "description": "The original Esca ID to copy."},
-                },
-                "required": ["esca_id"],
-            },
-        ),
-    ]
+def _check_ref(value: str) -> str:
+    _split_ref(value)  # raises ValueError with the expected format
+    return value
 
-@server.call_tool()
-async def handle_call_tool(
-    name: str, arguments: dict[str, Any] | None
-) -> list[types.TextContent | types.ImageContent | types.EmbeddedResource]:
-    """
-    Handle tool execution calls.
-    """
-    if not arguments:
-        raise ValueError("Missing arguments")
 
-    if name == "esca_save_data":
-        data = arguments.get("data", "")
-        result = await client.save_data(data.encode("utf-8"))
-        return [types.TextContent(type="text", text=f"Data saved successfully. Esca ID: {result['esca_id']} (Tier: {result['tier']})")]
+Ref = Annotated[str, AfterValidator(_check_ref), Field(description="esca://<id>, optionally #<JSONPath>")]
 
-    elif name == "esca_load_head":
-        esca_id = arguments.get("esca_id", "")
-        data = await client.load_head(esca_id)
-        text_data = data.decode("utf-8", errors="ignore")
-        if len(text_data) > 10000:
-            text_data = text_data[:10000] + "... [truncated]"
-        return [types.TextContent(type="text", text=text_data)]
 
-    elif name == "esca_run_analysis":
-        esca_id = arguments.get("esca_id", "")
-        code = arguments.get("code", "")
-        import httpx
-        async with httpx.AsyncClient(timeout=60.0) as http:
-            resp = await http.post(
-                f"{COMPUTE_URL}/compute/execute",
-                json={"esca_id": esca_id, "code": code}
-            )
-            resp.raise_for_status()
-            result = resp.json()
-        return [types.TextContent(type="text", text=f"Analysis completed.\nSTDOUT: {result.get('stdout', '')}\nResult Esca ID: {result.get('result_esca_id', 'N/A')}")]
+def _split_ref(ref: str) -> tuple[str, str | None]:
+    if not ref.startswith("esca://"):
+        raise ValueError("must be an esca:// reference: esca://<id>, optionally #<JSONPath> starting with $")
+    target, _, path = ref[len("esca://"):].partition("#")
+    if len(target) != 36 or (path and not path.startswith("$")):
+        raise ValueError("must be an esca:// reference: esca://<id>, optionally #<JSONPath> starting with $")
+    return target, path or None
 
-    elif name == "esca_sql_query":
-        res = await client.query_sql(arguments["esca_id"], arguments["sql"])
-        return [types.TextContent(type="text", text=json.dumps(res, indent=2))]
 
-    elif name == "esca_profile_schema":
-        res = await client.profile_columns(arguments["esca_id"])
-        return [types.TextContent(type="text", text=json.dumps(res, indent=2))]
+def _error(code: str, message: str, retryable: bool) -> ToolError:
+    return ToolError(json.dumps({"kind": "esca_error", "code": code, "message": message, "retryable": retryable}))
 
-    elif name == "esca_regex_search":
-        res = await client.regex_search(arguments["esca_id"], arguments["pattern"])
-        return [types.TextContent(type="text", text=json.dumps(res, indent=2))]
 
-    elif name == "esca_mongo_project":
-        res = await client.project_fields(arguments["esca_id"], arguments["fields"])
-        return [types.TextContent(type="text", text=json.dumps(res, indent=2))]
+_STATUS_CODES = {404: "REF_NOT_FOUND", 410: "REF_EXPIRED", 413: "RESULT_TOO_LARGE", 415: "UNSUPPORTED_CONTENT_TYPE", 422: "PATH_NO_MATCH"}
+_RETRYABLE = {"PATH_NO_MATCH", "INVALID_PATH", "INVALID_SQL", "INVALID_EXPRESSION", "INVALID_ARGUMENT", "RESULT_TOO_LARGE", "QUERY_TIMEOUT"}
 
-    elif name == "esca_mongo_patch":
-        res = await client.patch_document(arguments["esca_id"], arguments["patch"])
-        return [types.TextContent(type="text", text=json.dumps(res, indent=2))]
 
-    elif name == "esca_mongo_slice":
-        res = await client.slice_array(
-            arguments["esca_id"], 
-            arguments["field"], 
-            arguments.get("start", 0), 
-            arguments.get("end", 10), 
-            arguments.get("filter")
-        )
-        return [types.TextContent(type="text", text=json.dumps(res, indent=2))]
+async def _call(coroutine) -> Any:
+    """Run an SDK call, turning broker failures into typed esca_error tool errors."""
+    try:
+        return await coroutine
+    except httpx.HTTPStatusError as exc:
+        try:
+            detail = exc.response.json().get("detail")
+        except ValueError:
+            detail = None
+        if isinstance(detail, dict) and "code" in detail:
+            raise _error(detail["code"], detail.get("message", ""), detail["code"] in _RETRYABLE) from exc
+        code = _STATUS_CODES.get(exc.response.status_code, "ESCA_REQUEST_REJECTED")
+        raise _error(code, str(detail or exc), code in _RETRYABLE) from exc
+    except httpx.HTTPError as exc:
+        raise _error("ESCA_UNAVAILABLE", f"Esca is unavailable: {type(exc).__name__}", True) from exc
 
-    elif name == "esca_mongo_aggregate":
-        res = await client.aggregate(arguments["esca_id"], arguments["pipeline"])
-        return [types.TextContent(type="text", text=json.dumps(res, indent=2))]
 
-    elif name == "esca_validate_json":
-        res = await client.validate_schema(arguments["esca_id"], arguments["schema"])
-        return [types.TextContent(type="text", text=json.dumps(res, indent=2))]
+def _derived(result: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "ref": f"esca://{result['esca_id']}",
+        "parent_ref": f"esca://{result['parent_id']}",
+        "size_bytes": result["size_bytes"],
+        "next_step": "Inspect it with esca_describe / esca_peek, or pass the ref to a tool that needs the data.",
+    }
 
-    elif name == "esca_json_to_markdown":
-        res = await client.to_markdown(arguments["esca_id"], arguments.get("fields"))
-        return [types.TextContent(type="text", text=res.get("markdown", ""))]
 
-    elif name == "esca_json_diff":
-        res = await client.diff_documents(arguments["esca_id"], arguments["other_id"])
-        return [types.TextContent(type="text", text=json.dumps(res, indent=2))]
+# ── esca_* tools (shared with the Jarvis gateway) ─────────────────────────────
 
-    elif name == "esca_copy_pointer":
-        res = await client.copy_pointer(arguments["esca_id"])
-        return [types.TextContent(type="text", text=f"Pointer copied successfully. New Esca ID: {res['esca_id']}")]
+@mcp.tool()
+async def esca_save(data: str, content_type: str = "application/json", ttl_seconds: int | None = None) -> dict[str, Any]:
+    """Store a large payload (e.g. a big tool result you will need again) and get its esca:// ref."""
+    saved = await _call(client.save_data(data.encode("utf-8"), content_type=content_type, ttl_seconds=ttl_seconds))
+    return {"ref": f"esca://{saved['esca_id']}", "size_bytes": saved["size_bytes"], "expires_at": saved.get("expires_at")}
 
-    else:
-        raise ValueError(f"Unknown tool: {name}")
 
-async def main():
-    async with stdio_server() as (read_stream, write_stream):
-        await server.run(
-            read_stream,
-            write_stream,
-            InitializationOptions(
-                server_name="esca-mcp",
-                server_version="0.1.0",
-                capabilities=server.get_capabilities(
-                    notification_options=NotificationOptions(),
-                    experimental_capabilities={},
-                ),
-            ),
-        )
+@mcp.tool()
+async def esca_describe(ref: Ref) -> dict[str, Any]:
+    """Fields, types, value distributions and record count of stored data."""
+    esca_id, path = _split_ref(ref)
+    if path:
+        raise _error("INVALID_ARGUMENT", "esca_describe describes the whole data; pass the ref without #path.", True)
+    return {"ref": ref, **await _call(client.describe(esca_id))}
+
+
+@mcp.tool()
+async def esca_peek(
+    ref: Ref,
+    cursor: Annotated[int, Field(ge=0, description="next_cursor of the previous page")] = 0,
+    limit: Annotated[int, Field(ge=1, le=200)] = 50,
+    max_tokens: Annotated[int, Field(ge=100, le=4000)] = 1500,
+) -> dict[str, Any]:
+    """Read stored data page by page (items, entries, rows or lines). #<JSONPath> on the ref reads inside it."""
+    esca_id, path = _split_ref(ref)
+    # One byte per token is a safe upper bound for any text, so the page fits max_tokens.
+    return {"ref": ref, **await _call(client.peek(esca_id, path, cursor, limit, max_bytes=max_tokens))}
+
+
+@mcp.tool()
+async def esca_query(
+    ref: Ref,
+    sql: Annotated[str, Field(min_length=1, max_length=10_000)],
+    max_rows: Annotated[int, Field(ge=1, le=200)] = 50,
+    materialize: Annotated[bool, Field(description="store all rows as new data; returns its ref")] = False,
+) -> dict[str, Any]:
+    """One read-only SQL SELECT (DuckDB) over ALL stored records as table `data`: counts, sums, filters, top-k. #<JSONPath> on the ref picks the records array."""
+    esca_id, path = _split_ref(ref)
+    if materialize:
+        return _derived(await _call(client.derive(esca_id, "sql", sql, path=path)))
+    return {"ref": ref, **await _call(client.sql(esca_id, sql, path, max_rows=max_rows, max_bytes=16_000))}
+
+
+@mcp.tool()
+async def esca_search(
+    ref: Ref,
+    pattern: Annotated[str, Field(min_length=1, max_length=500)],
+    max_matches: Annotated[int, Field(ge=1, le=100)] = 20,
+) -> dict[str, Any]:
+    """Regex (RE2) search over stored values or lines; returns each match's location."""
+    esca_id, path = _split_ref(ref)
+    return {"ref": ref, **await _call(client.find(esca_id, pattern, path, max_matches))}
+
+
+@mcp.tool()
+async def esca_transform(ref: Ref, expression: Annotated[str, Field(min_length=1, max_length=2_000, description="e.g. orders[?status=='open'].id")]) -> dict[str, Any]:
+    """Reshape stored data with JMESPath into new data (original unchanged), e.g. to pass to another tool."""
+    esca_id, path = _split_ref(ref)
+    if path:
+        raise _error("INVALID_ARGUMENT", "esca_transform works on the whole data; put the selection in the expression.", True)
+    return _derived(await _call(client.derive(esca_id, "jmespath", expression)))
+
+
+@mcp.tool()
+async def esca_patch(ref: Ref, operations: Annotated[list[dict[str, Any]], Field(min_length=1, max_length=200, description="RFC 6902 operations")]) -> dict[str, Any]:
+    """Apply RFC 6902 JSON Patch into a new version (original unchanged)."""
+    esca_id, path = _split_ref(ref)
+    if path:
+        raise _error("INVALID_ARGUMENT", "esca_patch works on the whole data; pass the ref without #path.", True)
+    return _derived(await _call(client.derive(esca_id, "json_patch", operations)))
+
+
+# ── Legacy tools (tier-specific; kept for existing clients) ───────────────────
+
+@mcp.tool()
+async def esca_save_data(data: str) -> str:
+    """(Legacy: use esca_save.) Save a payload and get an Esca ID."""
+    result = await _call(client.save_data(data.encode("utf-8")))
+    return f"Data saved successfully. Esca ID: {result['esca_id']} (Tier: {result['tier']})"
+
+
+@mcp.tool()
+async def esca_load_head(esca_id: str) -> str:
+    """(Legacy: use esca_peek, which never cuts JSON mid-value.) The first 10,000 characters of a payload."""
+    text = (await _call(client.load_head(esca_id))).decode("utf-8", errors="ignore")
+    return text if len(text) <= 10_000 else text[:10_000] + "... [truncated]"
+
+
+@mcp.tool()
+async def esca_run_analysis(esca_id: str, code: str) -> str:
+    """(Legacy) Execute Python code on a stored payload in the compute sandbox; use get_data() for the payload."""
+    async with httpx.AsyncClient(timeout=60.0) as http:
+        response = await http.post(f"{COMPUTE_URL}/compute/execute", json={"esca_id": esca_id, "code": code})
+        response.raise_for_status()
+        result = response.json()
+    return f"Analysis completed.\nSTDOUT: {result.get('stdout', '')}\nResult Esca ID: {result.get('result_esca_id', 'N/A')}"
+
+
+@mcp.tool()
+async def esca_sql_query(esca_id: str, sql: str) -> Any:
+    """(Legacy, S3 tier only: use esca_query.) SQL over a Parquet/CSV file ('data' is the table)."""
+    return await _call(client.query_sql(esca_id, sql))
+
+
+@mcp.tool()
+async def esca_profile_schema(esca_id: str) -> Any:
+    """(Legacy, S3 tier only: use esca_describe.) Column names and types."""
+    return await _call(client.profile_columns(esca_id))
+
+
+@mcp.tool()
+async def esca_regex_search(esca_id: str, pattern: str) -> Any:
+    """(Legacy, S3 tier only: use esca_search.) Lines matching a regex."""
+    return await _call(client.regex_search(esca_id, pattern))
+
+
+@mcp.tool()
+async def esca_mongo_project(esca_id: str, fields: list[str]) -> Any:
+    """(Legacy, Mongo tier only: use esca_peek with #<JSONPath>.) Fields by dot-notation."""
+    return await _call(client.project_fields(esca_id, fields))
+
+
+@mcp.tool()
+async def esca_mongo_patch(esca_id: str, patch: dict[str, Any]) -> Any:
+    """(Legacy, Mongo tier only, modifies in place: use esca_patch.) MongoDB update or JSON Patch."""
+    return await _call(client.patch_document(esca_id, patch))
+
+
+@mcp.tool()
+async def esca_mongo_slice(esca_id: str, field: str, start: int = 0, end: int = 10, filter: dict[str, Any] | None = None) -> Any:
+    """(Legacy, Mongo tier only: use esca_peek.) A slice of an array field."""
+    return await _call(client.slice_array(esca_id, field, start, end, filter))
+
+
+@mcp.tool()
+async def esca_mongo_aggregate(esca_id: str, pipeline: list[dict[str, Any]]) -> Any:
+    """(Legacy, Mongo tier only: use esca_query.) A MongoDB aggregation pipeline."""
+    return await _call(client.aggregate(esca_id, pipeline))
+
+
+@mcp.tool()
+async def esca_validate_json(esca_id: str, schema: dict[str, Any]) -> Any:
+    """Validate a stored JSON document against a JSON Schema."""
+    return await _call(client.validate_schema(esca_id, schema))
+
+
+@mcp.tool()
+async def esca_json_to_markdown(esca_id: str, fields: list[str] | None = None) -> str:
+    """Convert a stored JSON array or document to a Markdown table."""
+    return (await _call(client.to_markdown(esca_id, fields))).get("markdown", "")
+
+
+@mcp.tool()
+async def esca_json_diff(esca_id: str, other_id: str) -> Any:
+    """Compare two stored JSON documents."""
+    return await _call(client.diff_documents(esca_id, other_id))
+
+
+@mcp.tool()
+async def esca_copy_pointer(esca_id: str) -> str:
+    """Copy a pointer into your own project (e.g. to modify data shared with you)."""
+    result = await _call(client.copy_pointer(esca_id))
+    return f"Pointer copied successfully. New Esca ID: {result['esca_id']}"
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Esca MCP server")
+    parser.add_argument("--transport", choices=["stdio", "streamable-http"], default="stdio")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=7020)
+    args = parser.parse_args()
+    if args.transport == "streamable-http":
+        mcp.settings.host, mcp.settings.port = args.host, args.port
+    mcp.run(transport=args.transport)
+
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    main()

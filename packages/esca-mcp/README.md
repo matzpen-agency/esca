@@ -4,9 +4,24 @@ This package implements a [Model Context Protocol (MCP)](https://modelcontextpro
 
 ## 🛠️ Tools Provided
 
-- `esca_save_data`: Save large payloads to Esca and get a pointer ID.
-- `esca_load_head`: Retrieve content (or a summary) from an Esca ID.
-- `esca_run_analysis`: Execute Python code securely on a stored payload.
+These work on every storage tier, return bounded results, and share their names and arguments with the
+Esca tools of the Jarvis MCP gateway, so one agent skill ([`skills/esca`](../../skills/esca/SKILL.md)) covers both:
+
+- `esca_save`: store a large payload and get its `esca://` ref.
+- `esca_describe`: fields, types, value distributions and record count.
+- `esca_query`: one read-only SQL `SELECT` (DuckDB) over all records as table `data`; `materialize=true` stores the rows as a new ref.
+- `esca_peek`: read page by page; `esca://<id>#<JSONPath>` reads inside the data.
+- `esca_search`: RE2 regex search with match locations.
+- `esca_transform` / `esca_patch`: JMESPath / JSON Patch into a new ref (the original never changes).
+
+Failures are MCP tool errors whose text is a typed `esca_error` (`PATH_NO_MATCH`, `REF_EXPIRED`, `INVALID_SQL`, …).
+The server sends condensed operating instructions at initialize (`esca_sdk.skill.instructions("direct")`).
+
+Older, tier-specific tools (`esca_save_data`, `esca_load_head`, `esca_run_analysis`, `esca_sql_query`,
+`esca_profile_schema`, `esca_regex_search`, `esca_mongo_*`, `esca_validate_json`, `esca_json_to_markdown`,
+`esca_json_diff`, `esca_copy_pointer`) are still served for existing clients.
+
+Transports: stdio (default), or `esca-mcp --transport streamable-http --port 7020`.
 
 ## ⚙️ Configuration
 
