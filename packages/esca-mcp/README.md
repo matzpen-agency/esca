@@ -30,6 +30,10 @@ The server is configured via environment variables:
 - `ESCA_BROKER_URL`: URL of the Esca Broker (default: `http://localhost:8000`).
 - `ESCA_COMPUTE_URL`: URL of the Esca Compute service (default: `http://localhost:8001`).
 - `ESCA_API_KEY`: Your project API key.
+- `ESCA_SCOPE` (or `--scope`): act as one caller scope, for example one end user. The server
+  issues itself a scoped token with the API key and renews it. The agent then saves and
+  reads only that scope's data, and other scopes' refs read as `REF_NOT_FOUND`. Run one
+  server per user. Without a scope, the server acts on the whole project.
 
 ## 🚀 Setup with Claude Desktop
 

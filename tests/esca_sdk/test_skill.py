@@ -30,7 +30,7 @@ def test_skill_frontmatter_triggers_on_esca_terms():
 
 def test_references_linked_from_skill_exist():
     skill = (SKILL_DIR / "SKILL.md").read_text()
-    for link in re.findall(r"\]\(((?:references|condensed)/[^)]*)\)", skill):
+    for link in re.findall(r"\]\(((?:references|condensed|examples)/[^)]*)\)", skill):
         assert (SKILL_DIR / link).exists(), link
 
 

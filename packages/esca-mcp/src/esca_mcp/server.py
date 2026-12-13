@@ -9,12 +9,18 @@ tools are still served for existing clients and say so in their descriptions.
 
     esca-mcp                                   # stdio
     esca-mcp --transport streamable-http --port 7020
-Configuration: ESCA_BROKER_URL, ESCA_API_KEY, ESCA_COMPUTE_URL.
+    esca-mcp --scope user:alice                # act as one caller scope (see below)
+Configuration: ESCA_BROKER_URL, ESCA_API_KEY, ESCA_COMPUTE_URL, ESCA_SCOPE.
+
+With a scope (ESCA_SCOPE or --scope), the server saves and reads only that scope's data:
+it issues itself a scoped token with ESCA_API_KEY and renews it, so the agent never holds
+the project key, and refs of other scopes read as REF_NOT_FOUND. Run one server (or one
+process) per end user. Without a scope it acts on the whole project, as before.
 """
 import argparse
 import json
 import os
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 import httpx
 from mcp.server.fastmcp import FastMCP
@@ -28,8 +34,9 @@ from esca_sdk.skill import instructions
 BROKER_URL = os.environ.get("ESCA_BROKER_URL", "http://localhost:8000")
 COMPUTE_URL = os.environ.get("ESCA_COMPUTE_URL", "http://localhost:8001")
 API_KEY = os.environ.get("ESCA_API_KEY", "")
+SCOPE = os.environ.get("ESCA_SCOPE") or None
 
-client = EscaClient(api_key=API_KEY, base_url=BROKER_URL)
+client = EscaClient(api_key=API_KEY, base_url=BROKER_URL, scope=SCOPE)
 mcp = FastMCP("esca-mcp", instructions=instructions("direct"))
 
 
@@ -256,7 +263,11 @@ def main() -> None:
     parser.add_argument("--transport", choices=["stdio", "streamable-http"], default="stdio")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=7020)
+    parser.add_argument("--scope", default=None, help="act as this caller scope (overrides ESCA_SCOPE)")
     args = parser.parse_args()
+    if args.scope:
+        global client
+        client = EscaClient(api_key=API_KEY, base_url=BROKER_URL, scope=args.scope)
     if args.transport == "streamable-http":
         mcp.settings.host, mcp.settings.port = args.host, args.port
     mcp.run(transport=args.transport)
