@@ -35,6 +35,7 @@ class RedisClient:
                 kwargs['ssl_cert_reqs'] = "required"
         
         self._pool = redis.ConnectionPool.from_url(url, max_connections=50, **kwargs)
+        self._client = redis.Redis.from_pool(self._pool)
 
     def _get_full_key(self, key: str) -> str:
         if self._key_prefix:
@@ -43,26 +44,23 @@ class RedisClient:
 
     @property
     def client(self) -> redis.Redis:
-        return redis.Redis.from_pool(self._pool)
+        return self._client
 
     async def get_payload(self, key: str) -> Optional[bytes]:
         full_key = self._get_full_key(key)
-        async with self.client as client:
-            return await client.get(full_key)
+        return await self._client.get(full_key)
 
     async def set_payload(self, key: str, payload: bytes, timeout: Optional[int] = None) -> None:
         full_key = self._get_full_key(key)
-        async with self.client as client:
-            await client.set(full_key, payload, ex=timeout)
+        await self._client.set(full_key, payload, ex=timeout)
 
     async def delete_payload(self, key: str) -> None:
         full_key = self._get_full_key(key)
-        async with self.client as client:
-            await client.delete(full_key)
+        await self._client.delete(full_key)
 
     async def ping(self) -> bool:
-        async with self.client as client:
-            return await asyncio.wait_for(client.ping(), timeout=2.0)
+        return await asyncio.wait_for(self._client.ping(), timeout=2.0)
 
     async def close(self):
+        await self._client.aclose()
         await self._pool.disconnect()
