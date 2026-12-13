@@ -140,9 +140,9 @@ async def derive(esca_id: uuid.UUID, body: DeriveRequest, api_key: ApiKey = Depe
         meta={**(parent.meta or {}), "derived_by": body.op, "expression": expression[:1000], "parent": str(parent.esca_id)},
         parent_id=parent.esca_id,
     )
-    db.add(pointer)
-    await db.commit()
-    return {
+    # Read before commit: the commit expires loaded objects, and reloading them here would
+    # need IO outside the async session (MissingGreenlet).
+    response = {
         "esca_id": str(new_id),
         "parent_id": str(parent.esca_id),
         "tier": tier,
@@ -150,6 +150,9 @@ async def derive(esca_id: uuid.UUID, body: DeriveRequest, api_key: ApiKey = Depe
         "content_type": "application/json",
         "expires_at": _iso(parent.expires_at),
     }
+    db.add(pointer)
+    await db.commit()
+    return response
 
 
 def _iso(value) -> Optional[str]:
