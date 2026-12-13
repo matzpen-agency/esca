@@ -11,7 +11,7 @@ bounded results. Failures are `esca_error`s (see [ERRORS.md](ERRORS.md)).
 | `esca_search` | Find text or values | `ref`, `pattern` (RE2 regex), `max_matches` ≤ 100 | `matches` (`location`: JSONPath or `line N`, `value`), `total_matches`, `truncated` |
 | `esca_transform` | Build the exact data another tool needs | `ref` (no path), `expression` (JMESPath) | a new ref (handle) |
 | `esca_patch` | Change a document, as a new version | `ref` (no path), `operations` (RFC 6902) | a new ref (handle) |
-| `esca_save` *(esca-mcp only)* | Store a large payload yourself | `data`, `content_type`, `ttl_seconds` | `ref`, `size_bytes`, `expires_at` |
+| `esca_save` *(esca-mcp only)* | Store a large payload yourself (in your caller scope when the server runs with `--scope`) | `data`, `content_type`, `ttl_seconds` | `ref`, `size_bytes`, `expires_at` |
 
 ## esca_query details
 

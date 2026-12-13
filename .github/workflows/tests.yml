@@ -1,0 +1,22 @@
+# Unit tests for the broker, core, SDK and esca-mcp, including the skill drift checks
+# (tests/esca_sdk/test_skill.py, tests/esca_mcp/test_server.py): the skill names only
+# tools that exist, its condensed texts match the SDK, its example paths parse.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with: {python-version: "3.12"}
+      - name: Install
+        run: uv sync --frozen
+      - name: Tests
+        run: uv run --frozen pytest tests -q -p no:cacheprovider --no-cov

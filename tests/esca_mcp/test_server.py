@@ -34,7 +34,7 @@ async def test_serves_the_shared_vocabulary_and_the_legacy_tools():
 
 async def test_every_tool_the_skill_names_exists():
     named = set()
-    for path in [SKILL_DIR / "SKILL.md", *SKILL_DIR.glob("references/*.md"), *SKILL_DIR.glob("condensed/*.md")]:
+    for path in [SKILL_DIR / "SKILL.md", *SKILL_DIR.glob("references/*.md"), *SKILL_DIR.glob("condensed/*.md"), *SKILL_DIR.glob("examples/*.md")]:
         named |= set(re.findall(r"\besca_[a-z_]+\b", path.read_text()))
     named -= {"esca_handle", "esca_error", "esca_id", "esca_unavailable"}
     assert named <= set(await _tools()), named - set(await _tools())
@@ -94,3 +94,24 @@ async def test_malformed_refs_are_rejected_before_any_broker_call():
         with pytest.raises(ToolError, match="esca:// reference"):
             await server.mcp.call_tool("esca_describe", {"ref": "esca://nope"})
     describe.assert_not_awaited()
+
+
+def test_a_scope_makes_the_server_act_as_one_caller(monkeypatch):
+    import importlib
+
+    monkeypatch.setenv("ESCA_SCOPE", "user:alice")
+    try:
+        assert importlib.reload(server).client.scope == "user:alice"
+    finally:
+        monkeypatch.delenv("ESCA_SCOPE")
+        importlib.reload(server)
+    assert server.client.scope is None
+
+
+def test_examples_only_show_supported_paths():
+    # Every #path in the examples must parse with the broker's JSONPath subset.
+    from esca_core.ops import jsonpath
+
+    for example in sorted(SKILL_DIR.glob("examples/*.md")):
+        for path in re.findall(r'esca://[^\s"#]+#(\$[^"]*)"', example.read_text()):  # quoted refs, which may contain spaces
+            jsonpath.parse(path)

@@ -17,6 +17,9 @@ Two ways you meet Esca:
 
 The `esca_*` tools are the same in both. See [references/TOOLS.md](references/TOOLS.md) for every tool.
 
+You only ever see your own data. Refs of other callers or projects read as `REF_NOT_FOUND`,
+the same as refs that do not exist; see [references/SECURITY.md](references/SECURITY.md).
+
 ## Read a handle first
 
 ```json
@@ -94,4 +97,7 @@ Errors are `{"kind": "esca_error", "code": …, "message": …, "retryable": …
 - [references/TOOLS.md](references/TOOLS.md): each `esca_*` tool, when to use it, arguments, limits.
 - [references/COOKBOOK.md](references/COOKBOOK.md): worked recipes for JSON arrays, nested JSON, CSV, logs.
 - [references/ANTI-PATTERNS.md](references/ANTI-PATTERNS.md): mistakes agents make, and the fix.
+- [references/REFS-AS-INPUTS.md](references/REFS-AS-INPUTS.md): passing stored data to other tools, and what can fail.
+- [references/SECURITY.md](references/SECURITY.md): caller scopes, what never to echo, what not to save.
+- [examples/](examples/): annotated transcripts covering aggregate, logs, nested config, passing a ref, and error recovery.
 - [condensed/](condensed/): the short versions servers send as instructions.

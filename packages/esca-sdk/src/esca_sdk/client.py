@@ -1,13 +1,73 @@
+import asyncio
 import json
+import time
 import httpx
-from typing import Union, List, Dict, Optional, Any
+from typing import AsyncGenerator, Union, List, Dict, Optional, Any
+
+
+class _ScopedTokenAuth(httpx.Auth):
+    """
+    Acts as one caller scope: issues a scoped token with the project API key, sends it on
+    every request, renews it at 80% of its lifetime, and once more if the broker answers
+    401 (token revoked, or the broker lost it). The API key itself is sent only to issue
+    tokens. Token requests go through the same client (and transport) as everything else.
+    """
+
+    RENEW_AT = 0.8
+
+    def __init__(self, api_key: str, base_url: str, scope: str, ttl_seconds: int):
+        self._api_key, self._tokens_url, self._scope, self._ttl = api_key, f"{base_url}/storage/tokens", scope, ttl_seconds
+        self._token: Optional[str] = None
+        self._renew_after = 0.0
+        self._lock = asyncio.Lock()
+
+    def _issue_request(self) -> httpx.Request:
+        return httpx.Request(
+            "POST", self._tokens_url,
+            json={"scope": self._scope, "ttl_seconds": self._ttl},
+            headers={"Authorization": f"Bearer {self._api_key}"},
+        )
+
+    def _accept(self, response: httpx.Response, started: float) -> None:
+        response.raise_for_status()
+        self._token = response.json()["token"]
+        self._renew_after = started + self._ttl * self.RENEW_AT
+
+    async def async_auth_flow(self, request: httpx.Request) -> AsyncGenerator[httpx.Request, httpx.Response]:
+        async with self._lock:  # one issue at a time, however many requests are waiting
+            if self._token is None or time.monotonic() >= self._renew_after:
+                started = time.monotonic()
+                issued = yield self._issue_request()
+                await issued.aread()
+                self._accept(issued, started)
+            token = self._token
+        request.headers["Authorization"] = f"Bearer {token}"
+        response = yield request
+        if response.status_code == 401:
+            async with self._lock:
+                if self._token == token:  # nobody renewed it meanwhile
+                    started = time.monotonic()
+                    issued = yield self._issue_request()
+                    await issued.aread()
+                    self._accept(issued, started)
+                token = self._token
+            request.headers["Authorization"] = f"Bearer {token}"
+            yield request
+
 
 class EscaClient:
     """
     The main client for interacting with the Esca Broker.
     Provides methods for saving, loading, and manipulating data pointers across tiered storage.
     """
-    def __init__(self, api_key: str, base_url: str = "http://localhost:8000/api/v1", verify_ssl: bool = True):
+    def __init__(
+        self,
+        api_key: str,
+        base_url: str = "http://localhost:8000/api/v1",
+        verify_ssl: bool = True,
+        scope: Optional[str] = None,
+        token_ttl_seconds: int = 3600,
+    ):
         """
         Initialize the Esca Client.
 
@@ -15,15 +75,24 @@ class EscaClient:
             api_key: Your project-specific API key.
             base_url: The root URL of the Esca Broker service (defaults to v1).
             verify_ssl: Whether to verify SSL certificates for HTTPS requests.
+            scope: Act as this caller scope (e.g. one end user): data is saved under it and
+                only it (and the project's API keys) can read it. The client issues and renews
+                a scoped token itself. None: act with the project key on the whole project.
+            token_ttl_seconds: Lifetime of the scoped tokens it issues (60 s - 24 h).
         """
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
         self.verify_ssl = verify_ssl
-        self.client = httpx.AsyncClient(
-            base_url=self.base_url,
-            headers={"Authorization": f"Bearer {self.api_key}"},
-            verify=self.verify_ssl
-        )
+        self.scope = scope
+        if scope is None:
+            self.client = httpx.AsyncClient(
+                base_url=self.base_url,
+                headers={"Authorization": f"Bearer {self.api_key}"},
+                verify=self.verify_ssl
+            )
+        else:
+            auth = _ScopedTokenAuth(api_key, self.base_url, scope, token_ttl_seconds)
+            self.client = httpx.AsyncClient(base_url=self.base_url, auth=auth, verify=self.verify_ssl)
         
     async def save_data(
         self,
@@ -293,6 +362,20 @@ class EscaClient:
     async def derive(self, esca_id: str, op: str, expression: Any, path: Optional[str] = None) -> Dict[str, Any]:
         """Store the result of select/jmespath/json_patch/sql as a new pointer (parent unchanged)."""
         return await self._op("POST", f"/storage/{esca_id}/derive", {"op": op, "expression": expression, "path": path})
+
+    async def delete(self, esca_id: str) -> Dict[str, Any]:
+        """Delete a pointer and its payload (a scoped client only its own scope's)."""
+        return await self._op("DELETE", f"/storage/{esca_id}")
+
+    # ── Caller scopes (with a project API key) ──────────────────────────────────
+
+    async def issue_token(self, scope: str, ttl_seconds: int = 3600) -> Dict[str, Any]:
+        """Issue a token for one caller scope: {token, token_id, scope, expires_at}. Needs a project key."""
+        return await self._op("POST", "/storage/tokens", {"scope": scope, "ttl_seconds": ttl_seconds})
+
+    async def revoke_token(self, token_id: str) -> Dict[str, Any]:
+        """Revoke a scoped token of this project; it stops working immediately."""
+        return await self._op("DELETE", f"/storage/tokens/{token_id}")
 
     async def _op(self, method: str, url: str, body: Optional[Dict[str, Any]] = None) -> Any:
         response = await self.client.request(method, url, json=body)
