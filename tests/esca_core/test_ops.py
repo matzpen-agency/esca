@@ -107,11 +107,73 @@ def test_peek_pages_until_done():
     assert seen == [order["id"] for order in ORDERS]
 
 
-def test_peek_text_lines_and_oversized_item():
+def test_peek_text_lines():
     assert documents.peek(LOG, cursor=40, limit=3)["items"][2] == "10:00:42 ERROR request 42"
-    with pytest.raises(OpError) as exc:
-        documents.peek(load(json.dumps(["x" * 5000]).encode(), "application/json"), max_bytes=100)
-    assert exc.value.code == "RESULT_TOO_LARGE"
+
+
+def test_peek_summarizes_an_item_too_large_for_any_page():
+    # Agents used to retry a refused peek until they gave up; now the page always advances.
+    config = {"version": 3, "environments": {env: {"services": {f"svc-{i}": {"x": "y" * 50} for i in range(400)}} for env in ("dev", "prod")}}
+    document = load(json.dumps(config).encode(), "application/json")
+    first = documents.peek(document, max_bytes=4000)
+    assert first["items"] == [{"version": 3}] and first["next_cursor"] == 1
+    second = documents.peek(document, cursor=1, max_bytes=4000)
+    summary = second["items"][0]["environments"]["$summary"]
+    assert summary["path"] == "$.environments" and summary["keys"] == ["dev", "prod"] and summary["type"] == "object"
+    assert second["summarized"] == [1] and second["next_cursor"] is None
+    assert documents.peek(document, path=summary["path"] + ".prod.services", limit=2, max_bytes=4000)["items"][0] == {"svc-0": {"x": "y" * 50}}
+
+
+@pytest.mark.parametrize("max_bytes", [100, 300, 4000])
+def test_summaries_always_fit_the_page(max_bytes):
+    wide = {f"key-{'k' * 80}-{i}": "v" * 200 for i in range(100)}
+    for document, path in [
+        (load(json.dumps(["x" * 5000]).encode(), "application/json"), None),
+        (load(json.dumps({"big": wide}).encode(), "application/json"), None),
+        (load(("a" * 10_000 + "\nshort").encode(), "text/plain"), None),
+    ]:
+        page = documents.peek(document, path=path, max_bytes=max_bytes)
+        assert len(json.dumps(page["items"], ensure_ascii=False, separators=(",", ":"))) <= max_bytes
+        assert page["summarized"] == [0] and page["items"]
+
+
+def test_items_that_fit_are_never_summarized():
+    page = documents.peek(load(json.dumps([{"a": 1}, "x" * 500]).encode(), "application/json"), max_bytes=4000)
+    assert "summarized" not in page and page["items"][1] == "x" * 500
+
+
+# ── sql over several documents ─────────────────────────────────────────────────
+
+def test_sql_can_join_and_compare_further_tables():
+    before = load(json.dumps([{"id": i, "v": i} for i in range(10)]).encode(), "application/json")
+    after = load(json.dumps({"rows": [{"id": i, "v": i * (i != 3)} for i in range(2, 12)]}).encode(), "application/json")
+    removed_or_changed = documents.sql(before, "SELECT * FROM data EXCEPT SELECT * FROM b ORDER BY id", tables={"b": (after, None)})
+    assert removed_or_changed["rows"] == [[0, 0], [1, 1], [3, 3]]
+    joined = documents.sql(before, "SELECT count(*) FROM data JOIN b USING (id)", tables={"b": (after, "$.rows")})
+    assert joined["rows"] == [[8]]
+    logs_as_table = documents.sql(before, "SELECT count(*) FROM logs", tables={"logs": (LOG, None)})
+    assert logs_as_table["rows"][0][0] == len(LOG.value.splitlines())
+
+
+@pytest.mark.parametrize("tables", [{"data": None}, {"B": None}, {"x;drop": None}, {f"t{i}": None for i in range(5)}])
+def test_further_table_names_are_validated(tables):
+    other = load(b"[1]", "application/json")
+    with pytest.raises(OpError) as error:
+        documents.sql(DOC, "SELECT 1", tables={name: (other, None) for name in tables})
+    assert error.value.code == "INVALID_ARGUMENT"
+
+
+def test_further_tables_cannot_reach_files_either():
+    other = load(b'[{"a": 1}]', "application/json")
+    with pytest.raises(OpError) as error:
+        documents.sql(DOC, "SELECT * FROM read_csv_auto('/etc/passwd')", tables={"b": (other, None)})
+    assert error.value.code == "INVALID_SQL"
+
+
+def test_derive_with_tables_only_for_sql():
+    other = load(b'[{"a": 1}]', "application/json")
+    with pytest.raises(OpError):
+        documents.derive(DOC, "jmespath", "@", tables={"b": (other, None)})
 
 
 # ── find ──────────────────────────────────────────────────────────────────────

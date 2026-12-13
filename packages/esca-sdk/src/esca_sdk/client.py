@@ -339,9 +339,10 @@ class EscaClient:
     # Errors raise httpx.HTTPStatusError; the response JSON's "detail" is
     # {"code": ..., "message": ...} (e.g. PATH_NO_MATCH, INVALID_SQL, RESULT_TOO_LARGE).
 
-    async def describe(self, esca_id: str) -> Dict[str, Any]:
-        """Type, size, records path, record count and per-field statistics."""
-        return await self._op("GET", f"/storage/{esca_id}/describe")
+    async def describe(self, esca_id: str, detail: str = "full") -> Dict[str, Any]:
+        """Lifecycle metadata, plus (detail="full") type, records path, record count and per-field
+        statistics. detail="metadata" never reads the payload."""
+        return await self._op("GET", f"/storage/{esca_id}/describe?detail={detail}")
 
     async def select(self, esca_id: str, path: str = "$", max_bytes: int = 256_000) -> Any:
         """The value at a JSONPath (a list of matches for wildcard/filter/slice paths)."""
@@ -355,13 +356,22 @@ class EscaClient:
         """RE2 regular-expression matches with their locations."""
         return await self._op("POST", f"/storage/{esca_id}/find", {"pattern": pattern, "path": path, "max_matches": max_matches})
 
-    async def sql(self, esca_id: str, sql: str, path: Optional[str] = None, max_rows: int = 200, max_bytes: int = 256_000) -> Dict[str, Any]:
-        """One read-only SELECT over the records as table `data`: {columns, rows, truncated, records_path}."""
-        return await self._op("POST", f"/storage/{esca_id}/sql", {"sql": sql, "path": path, "max_rows": max_rows, "max_bytes": max_bytes})
+    async def sql(self, esca_id: str, sql: str, path: Optional[str] = None, max_rows: int = 200, max_bytes: int = 256_000,
+                  tables: Optional[Dict[str, Dict[str, Optional[str]]]] = None) -> Dict[str, Any]:
+        """One read-only SELECT over the records as table `data`: {columns, rows, truncated, records_path}.
+        tables: further pointers as tables by name, {"b": {"esca_id": ..., "path": None}} (joins, differences)."""
+        body: Dict[str, Any] = {"sql": sql, "path": path, "max_rows": max_rows, "max_bytes": max_bytes}
+        if tables:
+            body["tables"] = tables
+        return await self._op("POST", f"/storage/{esca_id}/sql", body)
 
-    async def derive(self, esca_id: str, op: str, expression: Any, path: Optional[str] = None) -> Dict[str, Any]:
+    async def derive(self, esca_id: str, op: str, expression: Any, path: Optional[str] = None,
+                     tables: Optional[Dict[str, Dict[str, Optional[str]]]] = None) -> Dict[str, Any]:
         """Store the result of select/jmespath/json_patch/sql as a new pointer (parent unchanged)."""
-        return await self._op("POST", f"/storage/{esca_id}/derive", {"op": op, "expression": expression, "path": path})
+        body: Dict[str, Any] = {"op": op, "expression": expression, "path": path}
+        if tables:
+            body["tables"] = tables
+        return await self._op("POST", f"/storage/{esca_id}/derive", body)
 
     async def delete(self, esca_id: str) -> Dict[str, Any]:
         """Delete a pointer and its payload (a scoped client only its own scope's)."""
