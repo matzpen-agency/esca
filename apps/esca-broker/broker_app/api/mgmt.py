@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Response, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 from broker_app.api.deps import get_db, get_redis, get_mongo, get_s3
-from esca_core.models import Project, ApiKey, EscaPointer, ProjectMember, ProjectRole, User
+from esca_core.models import Project, ApiKey, EscaPointer, ProjectMember, ProjectRole, ScopedToken, User
 from broker_app.api.logic import get_payload_from_tier
 from pydantic import BaseModel, ConfigDict, Field
 from typing import Annotated
@@ -555,7 +555,13 @@ async def run_data_purge(db, redis, mongo, s3):
         
         await db.delete(pointer)
         total_cleaned += 1
-        
+
+    # Scoped tokens that can no longer authenticate (kept a day for audit).
+    token_cutoff = now - timedelta(days=1)
+    await db.execute(delete(ScopedToken).where(
+        (ScopedToken.expires_at < token_cutoff) | (ScopedToken.revoked_at < token_cutoff)
+    ))
+
     await db.commit()
     return total_cleaned
 

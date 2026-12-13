@@ -267,3 +267,15 @@ async def test_a_failed_commit_removes_the_stored_payload(mock_db_session, mock_
         await commit_or_discard(mock_db_session, "redis", "key-1", mock_redis, None, None)
     mock_db_session.rollback.assert_awaited_once()
     mock_redis.delete_payload.assert_awaited_once_with("key-1")
+
+
+@pytest.mark.asyncio
+async def test_the_purge_removes_dead_tokens(mock_db_session):
+    from broker_app.api.mgmt import run_data_purge
+
+    empty = MagicMock()
+    empty.scalars.return_value.all.return_value = []
+    mock_db_session.execute.return_value = empty
+    await run_data_purge(mock_db_session, None, None, None)
+    statements = [str(call.args[0]) for call in mock_db_session.execute.call_args_list]
+    assert any(s.startswith("DELETE FROM scopedtoken") and "expires_at" in s and "revoked_at" in s for s in statements)
