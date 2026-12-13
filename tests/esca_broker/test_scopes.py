@@ -279,3 +279,66 @@ async def test_the_purge_removes_dead_tokens(mock_db_session):
     await run_data_purge(mock_db_session, None, None, None)
     statements = [str(call.args[0]) for call in mock_db_session.execute.call_args_list]
     assert any(s.startswith("DELETE FROM scopedtoken") and "expires_at" in s and "revoked_at" in s for s in statements)
+
+
+# ── Metadata without the payload; further SQL tables under the same access rule ─
+
+@pytest.mark.asyncio
+async def test_metadata_describe_never_reads_the_payload(client, mock_db_session, mock_redis):
+    pointer = _pointer("caller:alice", size_bytes=1234, expires_at=datetime.utcnow() + timedelta(hours=1), meta={"tool_name": "list_orders"})
+    _as(ALICE)
+    _db_rows(mock_db_session, pointer)
+    mock_redis.exists.return_value = True
+    response = await client.get(f"/storage/{pointer.esca_id}/describe", params={"detail": "metadata"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["detail"] == "metadata" and body["available"] is True and body["tier"] == "redis"
+    assert body["size_bytes"] == 1234 and body["provenance"] == {"tool_name": "list_orders"}
+    assert 3500 < body["ttl_remaining_seconds"] <= 3600 and body["created_at"]
+    mock_redis.get_payload.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_metadata_reports_a_lost_payload_as_unavailable(client, mock_db_session, mock_redis):
+    pointer = _pointer("caller:alice")
+    _as(ALICE)
+    _db_rows(mock_db_session, pointer)
+    mock_redis.exists.return_value = False
+    assert (await client.get(f"/storage/{pointer.esca_id}/describe", params={"detail": "metadata"})).json()["available"] is False
+
+
+@pytest.mark.asyncio
+async def test_metadata_follows_the_access_rule(client, mock_db_session):
+    pointer = _pointer("caller:alice", expires_at=datetime.utcnow() - timedelta(seconds=1))
+    _as(BOB)
+    _db_rows(mock_db_session, pointer)
+    assert (await client.get(f"/storage/{pointer.esca_id}/describe", params={"detail": "metadata"})).status_code == 404
+    _as(ALICE)
+    _db_rows(mock_db_session, pointer)
+    assert (await client.get(f"/storage/{pointer.esca_id}/describe", params={"detail": "metadata"})).status_code == 410
+
+
+@pytest.mark.asyncio
+async def test_a_further_table_of_another_caller_reads_as_missing(client, mock_db_session, mock_redis):
+    mine, theirs = _pointer("caller:alice"), _pointer("caller:bob")
+    _as(ALICE)
+    _db_rows(mock_db_session, mine, theirs)
+    mock_redis.get_payload.return_value = json.dumps([{"id": 1}]).encode()
+    response = await client.post(f"/storage/{mine.esca_id}/sql", json={"sql": "SELECT * FROM b", "tables": {"b": {"esca_id": str(theirs.esca_id)}}})
+    assert response.status_code == 404 and response.json()["detail"]["code"] == "REF_NOT_FOUND"
+
+
+@pytest.mark.asyncio
+async def test_derived_data_from_several_tables_keeps_their_lineage_and_earliest_expiry(client, mock_db_session, mock_redis):
+    soon, later = datetime.utcnow() + timedelta(hours=1), datetime.utcnow() + timedelta(hours=5)
+    main, other = _pointer("caller:alice", expires_at=later), _pointer("caller:alice", expires_at=soon)
+    _as(ALICE)
+    _db_rows(mock_db_session, main, other, Project(id=PROJECT, name="p", quota_bytes=10_000_000))
+    mock_redis.get_payload.return_value = json.dumps([{"id": 1}, {"id": 2}]).encode()
+    response = await client.post(f"/storage/{main.esca_id}/derive", json={
+        "op": "sql", "expression": "SELECT id FROM data EXCEPT SELECT id FROM b", "tables": {"b": {"esca_id": str(other.esca_id)}},
+    })
+    assert response.status_code == 200, response.text
+    child = mock_db_session.add.call_args.args[0]
+    assert child.expires_at == soon and child.parent_id == main.esca_id and child.scope == "caller:alice"
+    assert child.meta["tables"] == {"b": str(other.esca_id)}

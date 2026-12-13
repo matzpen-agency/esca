@@ -47,6 +47,8 @@ Got a tool result →
                                  questions; esca_search to find a pattern; esca_peek to read around a line
     an object keyed by name (config, map)?
                                → esca_query with #<JSONPath> to that object: one row per entry, name in `key`
+    two results to join or two versions to compare?
+                               → esca_query with tables={"b": "<other ref>"} (JOIN, EXCEPT)
     another tool needs the data?
                                → pass the ref (plus #<JSONPath> for part of it) as that argument;
                                  reshape first with esca_transform if the tool wants a different shape

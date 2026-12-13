@@ -55,6 +55,9 @@ class RedisClient:
     async def set_payload(self, key: str, payload: bytes, timeout: Optional[int] = None) -> None:
         await self._redis.set(self._get_full_key(key), payload, ex=timeout)
 
+    async def exists(self, key: str) -> bool:
+        return bool(await self._redis.exists(self._get_full_key(key)))
+
     async def delete_payload(self, key: str) -> None:
         await self._redis.delete(self._get_full_key(key))
 

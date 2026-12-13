@@ -43,7 +43,7 @@ async def test_every_tool_the_skill_names_exists():
 async def test_describe_returns_the_broker_summary():
     with patch.object(server.client, "describe", AsyncMock(return_value={"record_count": 3})) as describe:
         result = await server.esca_describe(REF)
-    describe.assert_awaited_once_with(ID)
+    describe.assert_awaited_once_with(ID, "full")
     assert result == {"ref": REF, "record_count": 3}
 
 
@@ -57,7 +57,7 @@ async def test_materialized_query_returns_the_new_ref():
     derived = {"esca_id": "999e4567-e89b-12d3-a456-426614174000", "parent_id": ID, "size_bytes": 10}
     with patch.object(server.client, "derive", AsyncMock(return_value=derived)) as derive:
         result = await server.esca_query(REF, "SELECT id FROM data", materialize=True)
-    derive.assert_awaited_once_with(ID, "sql", "SELECT id FROM data", path=None)
+    derive.assert_awaited_once_with(ID, "sql", "SELECT id FROM data", path=None, tables={})
     assert result["ref"] == "esca://999e4567-e89b-12d3-a456-426614174000" and result["parent_ref"] == REF
 
 
@@ -115,3 +115,43 @@ def test_examples_only_show_supported_paths():
     for example in sorted(SKILL_DIR.glob("examples/*.md")):
         for path in re.findall(r'esca://[^\s"#]+#(\$[^"]*)"', example.read_text()):  # quoted refs, which may contain spaces
             jsonpath.parse(path)
+
+
+async def test_query_passes_further_tables_by_name():
+    other = "123e4567-e89b-12d3-a456-426614174999"
+    with patch.object(server.client, "sql", AsyncMock(return_value={"rows": [[1]]})) as sql:
+        await server.esca_query(REF, "SELECT count(*) FROM data EXCEPT SELECT count(*) FROM b", tables={"b": f"esca://{other}#$.rows"})
+    assert sql.await_args.kwargs["tables"] == {"b": {"esca_id": other, "path": "$.rows"}}
+
+
+async def test_metadata_describe_and_delete():
+    with patch.object(server.client, "describe", AsyncMock(return_value={"detail": "metadata"})) as describe:
+        assert (await server.esca_describe(REF, detail="metadata"))["detail"] == "metadata"
+    describe.assert_awaited_once_with(ID, "metadata")
+    with patch.object(server.client, "delete", AsyncMock(return_value={"deleted": True})) as delete:
+        assert await server.esca_delete(REF) == {"ref": REF, "deleted": True}
+    delete.assert_awaited_once_with(ID)
+    with pytest.raises(ToolError):
+        await server.esca_delete(f"{REF}#$.a")
+
+
+def test_shared_tools_take_the_same_arguments_as_the_jarvis_gateway():
+    # One vocabulary, two servers: the gateway's published contracts are the reference.
+    contracts = Path(__file__).resolve().parents[3] / "jarvis-registry" / "docs" / "contracts" / "tools"
+    if not contracts.exists():
+        pytest.skip("jarvis-registry is not checked out next to esca")
+    import asyncio
+
+    tools = {tool.name: tool for tool in asyncio.run(server.mcp.list_tools())}
+    names = {"esca_describe": "DescribeArgs", "esca_peek": "PeekArgs", "esca_query": "QueryArgs", "esca_search": "SearchArgs",
+             "esca_transform": "TransformArgs", "esca_patch": "PatchArgs", "esca_delete": "DeleteArgs"}
+
+    def shape(schema):
+        keys = ("type", "default", "minimum", "maximum", "minLength", "maxLength", "enum")
+        return ({name: {k: v for k, v in prop.items() if k in keys} for name, prop in schema.get("properties", {}).items()},
+                sorted(schema.get("required", [])))
+
+    for tool, contract in names.items():
+        path = contracts / f"{contract}.schema.json"
+        if path.exists():
+            assert shape(tools[tool].inputSchema) == shape(json.loads(path.read_text())), tool

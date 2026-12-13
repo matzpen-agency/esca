@@ -27,6 +27,20 @@ async def get_payload_from_tier(
 MONGO_MAX_PAYLOAD_BYTES = 15_000_000
 
 
+async def payload_exists(pointer: EscaPointer, redis, mongo, s3) -> bool:
+    """Whether the pointer's payload is still in its tier, without reading it."""
+    try:
+        if pointer.tier == "redis" and redis is not None:
+            return await redis.exists(pointer.physical_location)
+        if pointer.tier == "mongo" and mongo is not None:
+            return await mongo.exists(pointer.physical_location)
+        if pointer.tier == "s3" and s3 is not None:
+            return await s3.exists(pointer.physical_location)
+    except Exception:
+        logger.exception("Could not check payload %s in %s", pointer.physical_location, pointer.tier)
+    return False
+
+
 async def store_payload_in_tier(key_path: str, payload: bytes, redis, mongo, s3) -> str:
     """Store a payload in the tier its size calls for; returns the tier name."""
     size_bytes = len(payload)

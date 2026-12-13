@@ -20,7 +20,7 @@ process) per end user. Without a scope it acts on the whole project, as before.
 import argparse
 import json
 import os
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import httpx
 from mcp.server.fastmcp import FastMCP
@@ -101,12 +101,15 @@ async def esca_save(data: str, content_type: str = "application/json", ttl_secon
 
 
 @mcp.tool()
-async def esca_describe(ref: Ref) -> dict[str, Any]:
-    """Fields, types, value distributions and record count of stored data."""
+async def esca_describe(
+    ref: Ref,
+    detail: Annotated[Literal["full", "metadata"], Field(description="metadata: size, tier, timestamps, TTL left, lineage only; never reads the data")] = "full",
+) -> dict[str, Any]:
+    """Fields, types, value distributions and record count of stored data, with its lifecycle metadata."""
     esca_id, path = _split_ref(ref)
     if path:
         raise _error("INVALID_ARGUMENT", "esca_describe describes the whole data; pass the ref without #path.", True)
-    return {"ref": ref, **await _call(client.describe(esca_id))}
+    return {"ref": ref, **await _call(client.describe(esca_id, detail))}
 
 
 @mcp.tool()
@@ -128,12 +131,14 @@ async def esca_query(
     sql: Annotated[str, Field(min_length=1, max_length=10_000)],
     max_rows: Annotated[int, Field(ge=1, le=200)] = 50,
     materialize: Annotated[bool, Field(description="store all rows as new data; returns its ref")] = False,
+    tables: Annotated[dict[str, Ref] | None, Field(description='further refs as tables by name, e.g. {"b": "esca://<id>"}: joins, EXCEPT differences', max_length=4)] = None,
 ) -> dict[str, Any]:
     """One read-only SQL SELECT (DuckDB) over ALL stored records as table `data`: counts, sums, filters, top-k. #<JSONPath> on the ref picks the records: an array, or an object (one row per entry, its name in column `key`). Text: one row per line (line_number, line)."""
     esca_id, path = _split_ref(ref)
+    further = {name: dict(zip(("esca_id", "path"), _split_ref(other))) for name, other in (tables or {}).items()}
     if materialize:
-        return _derived(await _call(client.derive(esca_id, "sql", sql, path=path)))
-    return {"ref": ref, **await _call(client.sql(esca_id, sql, path, max_rows=max_rows, max_bytes=16_000))}
+        return _derived(await _call(client.derive(esca_id, "sql", sql, path=path, tables=further)))
+    return {"ref": ref, **await _call(client.sql(esca_id, sql, path, max_rows=max_rows, max_bytes=16_000, tables=further))}
 
 
 @mcp.tool()
@@ -163,6 +168,16 @@ async def esca_patch(ref: Ref, operations: Annotated[list[dict[str, Any]], Field
     if path:
         raise _error("INVALID_ARGUMENT", "esca_patch works on the whole data; pass the ref without #path.", True)
     return _derived(await _call(client.derive(esca_id, "json_patch", operations)))
+
+
+@mcp.tool()
+async def esca_delete(ref: Ref) -> dict[str, Any]:
+    """Delete stored data you no longer need (yours only). Data derived from it is not affected."""
+    esca_id, path = _split_ref(ref)
+    if path:
+        raise _error("INVALID_ARGUMENT", "esca_delete deletes the whole data; pass the ref without #path.", True)
+    await _call(client.delete(esca_id))
+    return {"ref": ref, "deleted": True}
 
 
 # ── Legacy tools (tier-specific; kept for existing clients) ───────────────────

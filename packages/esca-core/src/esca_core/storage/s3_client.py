@@ -76,6 +76,16 @@ class S3Client:
         async with self._get_client() as client:
             await client.put_object(Bucket=self.bucket, Key=key, Body=payload)
 
+    async def exists(self, key: str) -> bool:
+        async with self._get_client() as client:
+            try:
+                await client.head_object(Bucket=self.bucket, Key=key)
+                return True
+            except botocore.exceptions.ClientError as e:
+                if e.response.get("Error", {}).get("Code") in ("404", "NoSuchKey", "NotFound"):
+                    return False
+                raise
+
     async def delete_payload(self, key: str) -> None:
         async with self._get_client() as client:
             await client.delete_object(Bucket=self.bucket, Key=key)

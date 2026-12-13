@@ -8,11 +8,12 @@ These work on every storage tier, return bounded results, and share their names 
 Esca tools of the Jarvis MCP gateway, so one agent skill ([`skills/esca`](../../skills/esca/SKILL.md)) covers both:
 
 - `esca_save`: store a large payload and get its `esca://` ref.
-- `esca_describe`: fields, types, value distributions and record count.
-- `esca_query`: one read-only SQL `SELECT` (DuckDB) over all records as table `data`; `materialize=true` stores the rows as a new ref.
-- `esca_peek`: read page by page; `esca://<id>#<JSONPath>` reads inside the data.
+- `esca_describe`: fields, types, value distributions and record count; `detail="metadata"`: size, tier, timestamps, time left and lineage without reading the data.
+- `esca_query`: one read-only SQL `SELECT` (DuckDB) over all records as table `data`; `tables` adds up to 4 more refs by name (joins, `EXCEPT` comparisons); `materialize=true` stores the rows as a new ref.
+- `esca_peek`: read page by page; `esca://<id>#<JSONPath>` reads inside the data; items too large for a page come back summarized.
 - `esca_search`: RE2 regex search with match locations.
 - `esca_transform` / `esca_patch`: JMESPath / JSON Patch into a new ref (the original never changes).
+- `esca_delete`: delete your own data; data derived from it is unaffected.
 
 Failures are MCP tool errors whose text is a typed `esca_error` (`PATH_NO_MATCH`, `REF_EXPIRED`, `INVALID_SQL`, …).
 The server sends condensed operating instructions at initialize (`esca_sdk.skill.instructions("direct")`).

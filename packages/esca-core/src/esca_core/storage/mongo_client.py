@@ -61,6 +61,9 @@ class MongoClient:
             upsert=True
         )
 
+    async def exists(self, key: str) -> bool:
+        return await self._collection.count_documents({"_id": key}, limit=1) > 0
+
     async def delete_payload(self, key: str) -> None:
         await self._collection.delete_one({"_id": key})
 

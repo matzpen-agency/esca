@@ -12,6 +12,7 @@ import csv
 import io
 import json
 import os
+import re
 import tempfile
 import threading
 from collections import Counter
@@ -258,34 +259,72 @@ def peek(document: Document, path: str | None = None, cursor: int = 0, limit: in
     """A page of items (array elements, object entries, CSV rows or text lines) that fits max_bytes."""
     if cursor < 0 or limit < 1:
         raise OpError("INVALID_ARGUMENT", "cursor must be >= 0 and limit >= 1.", 400)
+    base = "$" if path in (None, "$") else path
     if document.kind == "text":
         if path not in (None, "$"):
             raise OpError("UNSUPPORTED_CONTENT_TYPE", "Text payloads only support the path '$'.", 415)
         items: list = document.value.splitlines()
+        locations = [f"line {number}" for number in range(1, len(items) + 1)]
+        entry_keys = None
     else:
         target = document.value if path in (None, "$") else _select(document.value, path)
         if isinstance(target, dict):
             items = [{key: val} for key, val in target.items()]
+            locations = [_child_path(base, key) for key in target]
+            entry_keys = list(target)
         elif isinstance(target, list):
-            items = target
+            items, entry_keys = target, None
+            locations = [f"{base}[{index}]" for index in range(len(target))]
         else:
-            items = [target]
+            items, locations, entry_keys = [target], [base], None
 
-    page, used = [], 2
-    for item in items[cursor : cursor + limit]:
+    page, summarized, used = [], [], 2
+    for index in range(cursor, min(cursor + limit, len(items))):
+        item = items[index]
         size = len(_dumps(item)) + 1
         if used + size > max_bytes:
-            if not page:
-                raise OpError(
-                    "RESULT_TOO_LARGE",
-                    f"Item {cursor} alone is {size} bytes, over max_bytes={max_bytes}. Peek inside it with a narrower path.",
-                    413,
-                )
-            break
+            if page:
+                break
+            # An item too large for any page is summarized, never refused: the page always
+            # moves forward, and the summary says where to look inside it.
+            key = entry_keys[index] if entry_keys is not None else None
+            item = _summary(item[key] if key is not None else item, key, locations[index], size, max_bytes - used)
+            size = len(_dumps(item)) + 1
+            summarized.append(index)
         page.append(item)
         used += size
     next_cursor = cursor + len(page)
-    return {"items": page, "cursor": cursor, "next_cursor": next_cursor if next_cursor < len(items) else None, "total": len(items)}
+    result = {"items": page, "cursor": cursor, "next_cursor": next_cursor if next_cursor < len(items) else None, "total": len(items)}
+    if summarized:
+        result["summarized"] = summarized
+    return result
+
+
+def _child_path(base: str, key: str) -> str:
+    return f"{base}.{key}" if key.isidentifier() else f"{base}[{json.dumps(key)}]"
+
+
+def _summary(value: Any, entry_key: str | None, location: str, size: int, budget: int) -> Any:
+    """A bounded stand-in for an item larger than a page: its shape and the path to read inside it."""
+    summary: dict[str, Any] = {"path": location, "type": _json_type(value), "size_bytes": size}
+    if isinstance(value, str):  # a long text line or string value: its beginning
+        summary["head"] = value[: max(0, budget - 300)]
+    elif isinstance(value, dict):
+        summary["length"] = len(value)
+        summary["keys"] = [str(key)[:100] for key in list(value)[:20]]
+    elif isinstance(value, list):
+        summary["length"] = len(value)
+    if not isinstance(value, str) or location.startswith("$"):
+        summary["hint"] = f"Too large for one page: peek or query {location}"
+    def wrap(fields: dict[str, Any]) -> Any:
+        return {entry_key: {"$summary": fields}} if entry_key is not None else {"$summary": fields}
+
+    # The summary itself must fit the page: shed listed keys, then everything but the path.
+    while len(_dumps(wrap(summary))) + 1 > budget and summary.get("keys"):
+        summary["keys"].pop()
+    if len(_dumps(wrap(summary))) + 1 > budget:
+        summary = {"path": location[:max(1, budget // 2)], "size_bytes": size}
+    return wrap(summary)
 
 
 # ── find ──────────────────────────────────────────────────────────────────────
@@ -351,9 +390,16 @@ def _leaves(value: Any, prefix: str) -> list[tuple[str, str]]:
 
 # ── sql ───────────────────────────────────────────────────────────────────────
 
-def sql(document: Document, statement: str, path: str | None = None, max_rows: int = 200, max_bytes: int = MAX_RESPONSE_BYTES) -> dict[str, Any]:
-    """Run one read-only SELECT over the records as table `data`."""
-    con, records_path = _sql_connection(document, path)
+# Further documents a query may name as tables, next to `data` (joins, differences).
+SQL_MAX_EXTRA_TABLES = 4
+SQL_TABLE_NAME = re.compile(r"^[a-z_][a-z0-9_]{0,30}$")
+Tables = dict[str, tuple["Document", str | None]]
+
+
+def sql(document: Document, statement: str, path: str | None = None, max_rows: int = 200, max_bytes: int = MAX_RESPONSE_BYTES,
+        tables: Tables | None = None) -> dict[str, Any]:
+    """Run one read-only SELECT over the records as table `data` (and any further `tables`, by name)."""
+    con, records_path = _sql_connection(document, path, tables)
     try:
         cursor = _run_select(con, statement)
         columns = [column[0] for column in cursor.description]
@@ -369,8 +415,8 @@ def sql(document: Document, statement: str, path: str | None = None, max_rows: i
     return {"records_path": records_path, "columns": columns, "rows": rows, "truncated": truncated}
 
 
-def _sql_rows(document: Document, statement: str, path: str | None) -> list[dict[str, Any]]:
-    con, _ = _sql_connection(document, path)
+def _sql_rows(document: Document, statement: str, path: str | None, tables: Tables | None = None) -> list[dict[str, Any]]:
+    con, _ = _sql_connection(document, path, tables)
     try:
         cursor = _run_select(con, statement)
         columns = [column[0] for column in cursor.description]
@@ -382,38 +428,58 @@ def _sql_rows(document: Document, statement: str, path: str | None) -> list[dict
     return [{column: _json_safe(value) for column, value in zip(columns, row)} for row in fetched]
 
 
-def _sql_connection(document: Document, path: str | None) -> tuple[duckdb.DuckDBPyConnection, str | None]:
-    """A locked-down connection whose table `data` holds the document's records.
+def check_table_names(names) -> None:
+    names = list(names)
+    if len(names) > SQL_MAX_EXTRA_TABLES:
+        raise OpError("INVALID_ARGUMENT", f"At most {SQL_MAX_EXTRA_TABLES} further tables.", 400)
+    for name in names:
+        if name == "data" or not SQL_TABLE_NAME.match(name):
+            raise OpError("INVALID_ARGUMENT", f"Table name {name!r}: use lowercase letters, digits and _ (not 'data').", 400)
+
+
+def _sql_connection(document: Document, path: str | None, tables: Tables | None = None) -> tuple[duckdb.DuckDBPyConnection, str | None]:
+    """A locked-down connection whose table `data` holds the document's records, and each
+    further table (by name) the records of another document.
 
     Records are: CSV rows; for text, one row per line (line_number, line); for JSON, the
     array at `path` (default: the main array), or, when `path` (or the root) is an object
     rather than an array, one row per entry with the entry's name in column `key`.
     """
+    tables = tables or {}
+    check_table_names(tables)
     con = duckdb.connect()
     con.execute(f"SET memory_limit='{SQL_MEMORY_LIMIT}'")
     con.execute("SET threads=2")
     try:
         with tempfile.TemporaryDirectory() as directory:
-            if document.kind == "csv" and path in (None, "$"):
-                source, records_path = os.path.join(directory, "data.csv"), None
-                with open(source, "wb") as handle:
-                    handle.write(document.raw)
-                # sample_size=-1: infer column types from every row, not the first few thousand.
-                con.execute("CREATE TABLE data AS SELECT * FROM read_csv_auto(?, sample_size=-1)", [source])
-            else:
-                records_path, rows = _sql_rows_of(document, path)
-                source = os.path.join(directory, "data.ndjson")
-                with open(source, "w", encoding="utf-8") as handle:
-                    for row in rows:
-                        handle.write(_dumps(row))
-                        handle.write("\n")
-                # sample_size=-1: a field that first appears late in the records must not be dropped.
-                con.execute("CREATE TABLE data AS SELECT * FROM read_json_auto(?, format='newline_delimited', sample_size=-1)", [source])
+            records_path = _create_table(con, directory, "data", document, path)
+            for name, (other, other_path) in tables.items():
+                _create_table(con, directory, name, other, other_path)
     except BaseException:
         con.close()
         raise
     _lock_down(con)
     return con, records_path
+
+
+def _create_table(con: duckdb.DuckDBPyConnection, directory: str, name: str, document: Document, path: str | None) -> str | None:
+    """Load one document's records into table `name` (a validated identifier); returns its records path."""
+    if document.kind == "csv" and path in (None, "$"):
+        source = os.path.join(directory, f"{name}.csv")
+        with open(source, "wb") as handle:
+            handle.write(document.raw)
+        # sample_size=-1: infer column types from every row, not the first few thousand.
+        con.execute(f"CREATE TABLE {name} AS SELECT * FROM read_csv_auto(?, sample_size=-1)", [source])
+        return None
+    records_path, rows = _sql_rows_of(document, path)
+    source = os.path.join(directory, f"{name}.ndjson")
+    with open(source, "w", encoding="utf-8") as handle:
+        for row in rows:
+            handle.write(_dumps(row))
+            handle.write("\n")
+    # sample_size=-1: a field that first appears late in the records must not be dropped.
+    con.execute(f"CREATE TABLE {name} AS SELECT * FROM read_json_auto(?, format='newline_delimited', sample_size=-1)", [source])
+    return records_path
 
 
 def _sql_rows_of(document: Document, path: str | None) -> tuple[str | None, list[dict[str, Any]]]:
@@ -489,10 +555,12 @@ def _json_safe(value: Any) -> Any:
 DeriveOp = Literal["select", "jmespath", "json_patch", "sql"]
 
 
-def derive(document: Document, op: DeriveOp, expression: Any, path: str | None = None) -> Any:
+def derive(document: Document, op: DeriveOp, expression: Any, path: str | None = None, tables: Tables | None = None) -> Any:
     """A new JSON value computed from the document. The document itself is never modified."""
     if op == "sql":
-        return _sql_rows(document, expression, path)
+        return _sql_rows(document, expression, path, tables)
+    if tables:
+        raise OpError("INVALID_ARGUMENT", "Further tables apply only to op=sql.", 400)
     if not document.is_structured:
         raise OpError("UNSUPPORTED_CONTENT_TYPE", f"{op} needs a JSON or CSV payload.", 415)
     if op == "select":
