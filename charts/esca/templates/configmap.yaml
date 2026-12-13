@@ -18,6 +18,35 @@ data:
   FRONTEND_URL: {{ printf "http://%s" .Values.services.console.route.host | quote }}
   COMPUTE_MODE: {{ .Values.services.compute.mode | quote }}
   K8S_NAMESPACE: {{ default .Release.Namespace .Values.global.namespace | quote }}
+  {{- with .Values.services.compute.runner }}
+  {{- if .image }}
+  K8S_RUNNER_IMAGE: {{ .image | quote }}
+  {{- end }}
+  {{- if .imagePullSecret }}
+  K8S_IMAGE_PULL_SECRET: {{ .imagePullSecret | quote }}
+  {{- end }}
+  {{- if .cpuRequest }}
+  K8S_RUNNER_CPU_REQUEST: {{ .cpuRequest | quote }}
+  {{- end }}
+  {{- if .cpuLimit }}
+  K8S_RUNNER_CPU_LIMIT: {{ .cpuLimit | quote }}
+  {{- end }}
+  {{- if .memoryRequest }}
+  K8S_RUNNER_MEMORY_REQUEST: {{ .memoryRequest | quote }}
+  {{- end }}
+  {{- if .memoryLimit }}
+  K8S_RUNNER_MEMORY_LIMIT: {{ .memoryLimit | quote }}
+  {{- end }}
+  {{- if .runAsUser }}
+  K8S_RUN_AS_USER: {{ .runAsUser | quote }}
+  {{- end }}
+  {{- if .runAsGroup }}
+  K8S_RUN_AS_GROUP: {{ .runAsGroup | quote }}
+  {{- end }}
+  {{- if .fsGroup }}
+  K8S_FS_GROUP: {{ .fsGroup | quote }}
+  {{- end }}
+  {{- end }}
   BACKEND_URL: {{ printf "http://%s-broker:%d" (include "esca.fullname" .) (int .Values.services.broker.port) | quote }}
   VITE_API_URL: "/api"
   UV_CACHE_DIR: "/tmp/.uv-cache"

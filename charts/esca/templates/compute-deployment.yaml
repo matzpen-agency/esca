@@ -48,3 +48,4 @@ spec:
           secret:
             secretName: {{ .Values.tls.caCert.existingSecret | default (printf "%s-ca-cert" (include "esca.fullname" .)) }}
         {{- end }}
+{{- end }}

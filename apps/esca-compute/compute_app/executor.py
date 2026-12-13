@@ -3,7 +3,11 @@ import tempfile
 import uuid
 import asyncio
 from abc import ABC, abstractmethod
-from typing import List
+from typing import List, Optional
+
+def _optional_int_env(name: str) -> Optional[int]:
+    val = os.getenv(name, "").strip()
+    return int(val) if val else None
 
 class ExecutionResult:
     def __init__(self, success: bool, stdout: str = "", stderr: str = "", error: str = None, logs: List[str] = None):
@@ -164,41 +168,67 @@ class K8sExecutor(BaseExecutor):
             config.load_kube_config()
         self.v1 = client.CoreV1Api()
         self.namespace = os.getenv("K8S_NAMESPACE", "default")
-        self.image = "python:3.12-slim"
+        self.image = os.getenv("K8S_RUNNER_IMAGE", "python:3.12-slim").strip() or "python:3.12-slim"
+        self.image_pull_secret = os.getenv("K8S_IMAGE_PULL_SECRET", "").strip() or None
+        self.cpu_request = os.getenv("K8S_RUNNER_CPU_REQUEST", "125m").strip() or "125m"
+        self.cpu_limit = os.getenv("K8S_RUNNER_CPU_LIMIT", "500m").strip() or "500m"
+        self.memory_request = os.getenv("K8S_RUNNER_MEMORY_REQUEST", "128Mi").strip() or "128Mi"
+        self.memory_limit = os.getenv("K8S_RUNNER_MEMORY_LIMIT", "128Mi").strip() or "128Mi"
+        self.run_as_user = _optional_int_env("K8S_RUN_AS_USER")
+        self.run_as_group = _optional_int_env("K8S_RUN_AS_GROUP")
+        self.fs_group = _optional_int_env("K8S_FS_GROUP")
 
     async def run_python(self, code: str, data_url: str, api_key: str) -> ExecutionResult:
         from kubernetes import client
         wrapped_code = self.wrap_code(code, data_url, api_key)
         pod_name = f"esca-runner-{uuid.uuid4().hex[:8]}"
-        
+
+        container_sc_kwargs = {
+            "run_as_non_root": True,
+            "allow_privilege_escalation": False,
+            "capabilities": client.V1Capabilities(drop=["ALL"]),
+        }
+        if self.run_as_user is not None:
+            container_sc_kwargs["run_as_user"] = self.run_as_user
+        if self.run_as_group is not None:
+            container_sc_kwargs["run_as_group"] = self.run_as_group
+
+        pod_sc = None
+        if any(v is not None for v in (self.run_as_user, self.run_as_group, self.fs_group)):
+            pod_sc_kwargs = {"run_as_non_root": True}
+            if self.run_as_user is not None:
+                pod_sc_kwargs["run_as_user"] = self.run_as_user
+            if self.run_as_group is not None:
+                pod_sc_kwargs["run_as_group"] = self.run_as_group
+            if self.fs_group is not None:
+                pod_sc_kwargs["fs_group"] = self.fs_group
+            pod_sc = client.V1PodSecurityContext(**pod_sc_kwargs)
+
+        pod_spec_kwargs = {
+            "restart_policy": "Never",
+            "containers": [
+                client.V1Container(
+                    name="runner",
+                    image=self.image,
+                    command=["python", "-c", wrapped_code],
+                    resources=client.V1ResourceRequirements(
+                        requests={"cpu": self.cpu_request, "memory": self.memory_request},
+                        limits={"cpu": self.cpu_limit, "memory": self.memory_limit},
+                    ),
+                    security_context=client.V1SecurityContext(**container_sc_kwargs),
+                )
+            ],
+        }
+        if pod_sc is not None:
+            pod_spec_kwargs["security_context"] = pod_sc
+        if self.image_pull_secret:
+            pod_spec_kwargs["image_pull_secrets"] = [
+                client.V1LocalObjectReference(name=self.image_pull_secret)
+            ]
+
         pod_spec = client.V1Pod(
             metadata=client.V1ObjectMeta(name=pod_name),
-            spec=client.V1PodSpec(
-                restart_policy="Never",
-                containers=[
-                    client.V1Container(
-                        name="runner",
-                        image=self.image,
-                        command=["python", "-c", wrapped_code],
-                        resources=client.V1ResourceRequirements(
-                            limits={"cpu": "0.5", "memory": "128Mi"}
-                        ),
-                        security_context=client.V1SecurityContext(
-                            run_as_non_root=True,
-                            run_as_user=1000,
-                            run_as_group=1000,
-                            allow_privilege_escalation=False,
-                            capabilities=client.V1Capabilities(drop=["ALL"])
-                        )
-                    )
-                ],
-                security_context=client.V1PodSecurityContext(
-                    run_as_non_root=True,
-                    run_as_user=1000,
-                    run_as_group=1000,
-                    fs_group=1000
-                )
-            )
+            spec=client.V1PodSpec(**pod_spec_kwargs),
         )
         
         try:

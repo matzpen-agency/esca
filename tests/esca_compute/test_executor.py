@@ -103,6 +103,60 @@ async def test_k8s_executor_success():
         assert result.stdout == "k8s output"
         mock_api.create_namespaced_pod.assert_called_once()
 
+        pod = mock_api.create_namespaced_pod.call_args.kwargs["body"]
+        assert pod.spec.security_context is None
+        assert pod.spec.image_pull_secrets is None
+
+        container = pod.spec.containers[0]
+        assert container.image == "python:3.12-slim"
+        assert container.resources.requests == {"cpu": "125m", "memory": "128Mi"}
+        assert container.resources.limits == {"cpu": "500m", "memory": "128Mi"}
+        assert container.security_context.run_as_non_root is True
+        assert container.security_context.run_as_user is None
+        assert container.security_context.run_as_group is None
+        assert container.security_context.allow_privilege_escalation is False
+
+@pytest.mark.asyncio
+async def test_k8s_executor_env_overrides(monkeypatch):
+    monkeypatch.setenv("K8S_RUNNER_IMAGE", "registry.internal/python:3.12-slim")
+    monkeypatch.setenv("K8S_IMAGE_PULL_SECRET", "regcred")
+    monkeypatch.setenv("K8S_RUNNER_CPU_REQUEST", "250m")
+    monkeypatch.setenv("K8S_RUNNER_CPU_LIMIT", "1000m")
+    monkeypatch.setenv("K8S_RUNNER_MEMORY_REQUEST", "256Mi")
+    monkeypatch.setenv("K8S_RUNNER_MEMORY_LIMIT", "256Mi")
+    monkeypatch.setenv("K8S_RUN_AS_USER", "1000")
+    monkeypatch.setenv("K8S_RUN_AS_GROUP", "1000")
+    monkeypatch.setenv("K8S_FS_GROUP", "1000")
+
+    with patch("kubernetes.config.load_kube_config"), \
+         patch("kubernetes.client.CoreV1Api") as mock_api_class:
+
+        mock_api = MagicMock()
+        mock_api_class.return_value = mock_api
+
+        mock_pod_succeeded = MagicMock()
+        mock_pod_succeeded.status.phase = "Succeeded"
+        mock_api.read_namespaced_pod.return_value = mock_pod_succeeded
+        mock_api.read_namespaced_pod_log.return_value = "ok"
+
+        executor = K8sExecutor()
+        result = await executor.run_python("print(1)", "url", "key")
+
+        assert result.success is True
+        pod = mock_api.create_namespaced_pod.call_args.kwargs["body"]
+        assert pod.spec.security_context.run_as_non_root is True
+        assert pod.spec.security_context.run_as_user == 1000
+        assert pod.spec.security_context.run_as_group == 1000
+        assert pod.spec.security_context.fs_group == 1000
+        assert [s.name for s in pod.spec.image_pull_secrets] == ["regcred"]
+
+        container = pod.spec.containers[0]
+        assert container.image == "registry.internal/python:3.12-slim"
+        assert container.resources.requests == {"cpu": "250m", "memory": "256Mi"}
+        assert container.resources.limits == {"cpu": "1000m", "memory": "256Mi"}
+        assert container.security_context.run_as_user == 1000
+        assert container.security_context.run_as_group == 1000
+
 @pytest.mark.asyncio
 async def test_docker_executor_failure():
     with patch("docker.from_env") as mock_docker_env:

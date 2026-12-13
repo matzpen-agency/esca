@@ -78,6 +78,16 @@ services:
     enabled: false # Set to true to deploy the esca-compute service
     port: 7001
     mode: "AUTO" # Options: AUTO, K8S, SUBPROCESS
+    runner:
+      image: "python:3.12-slim"
+      imagePullSecret: ""
+      cpuRequest: "125m"
+      cpuLimit: "500m"
+      memoryRequest: "128Mi"
+      memoryLimit: "128Mi"
+      runAsUser: "" # Leave empty for OpenShift restricted-v2 SCC auto-assignment
+      runAsGroup: ""
+      fsGroup: ""
   console:
     port: 7080
     route:
