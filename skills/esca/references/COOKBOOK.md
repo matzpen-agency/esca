@@ -25,12 +25,11 @@
 
 "Which prod services have a timeout of at least 45000 ms and no retries?"
 
-1. `esca_describe` shows `top_level_keys` and, if any, the main `records_path`.
-2. Walk down with `esca_peek`: `esca://X#$.environments` lists the environments as `{name: value}` entries.
-3. `esca_peek ref="esca://X#$.environments.prod.services"` pages the services as `{service_name: config}`
-   entries. Check each one's `http.timeout_ms` and `http.retries` across all pages (`next_cursor`).
-4. Objects keyed by name keep their names only in `esca_peek` entries. JMESPath (`esca_transform`) and
-   `[*]` / `.*` paths return the values *without* the keys, so don't use them when you need the names.
+1. `esca_describe` shows `top_level_keys`; `esca_peek ref="esca://X#$.environments"` shows the next level.
+2. The services are an object keyed by name, so query it as rows, one per service:
+   `esca_query ref="esca://X#$.environments.prod.services" sql="SELECT key FROM data WHERE http.timeout_ms >= 45000 AND http.retries = 0"`
+3. Nested fields are struct columns (`http.timeout_ms`). JMESPath (`esca_transform`) and `[*]`/`.*` paths
+   drop the names of keyed objects, so use `esca_query` (column `key`) or `esca_peek` entries when you need them.
 
 ## CSV metrics
 
@@ -44,9 +43,17 @@ Column types are inferred from every row; use `esca_describe` to see them.
 
 "First ERROR after the deploy finished?"
 
-1. `esca_search ref pattern="deploy finished"` → location `line 30001`.
-2. `esca_search ref pattern=" ERROR " max_matches=100` → take the first match with a line number after 30001;
-   if the first page ends before it, `esca_peek ref cursor=30000 limit=200` and read on.
+Text is a table of lines, so ask for exactly that row:
+
+```sql
+SELECT line_number, line FROM data
+WHERE line LIKE '% ERROR %'
+  AND line_number > (SELECT min(line_number) FROM data WHERE line LIKE '%deploy finished%')
+ORDER BY line_number LIMIT 1
+```
+
+`esca_search` is for finding a pattern anywhere; `esca_peek` with a `cursor` reads around a line. Don't page
+through thousands of lines to find an ordered first match.
 
 ## Handing data to a sub-agent
 

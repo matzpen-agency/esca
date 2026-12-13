@@ -191,10 +191,41 @@ def test_sql_timeout(monkeypatch):
     assert exc.value.code == "QUERY_TIMEOUT"
 
 
-def test_sql_needs_records():
+def test_sql_over_text_lines():
+    result = documents.sql(
+        LOG,
+        "SELECT line_number, line FROM data WHERE line LIKE '% ERROR %' "
+        "AND line_number > (SELECT line_number FROM data WHERE line LIKE '%request 40') ORDER BY line_number LIMIT 1",
+    )
+    assert result["rows"] == [[43, "10:00:42 ERROR request 42"]]
+    assert documents.describe(LOG)["sql_table"] == "data(line_number, line)"
+
+
+CONFIG = load(json.dumps({
+    "environments": {
+        "prod": {"services": {"svc-a": {"http": {"timeout_ms": 60000, "retries": 0}}, "svc-b": {"http": {"timeout_ms": 1000, "retries": 0}}}},
+        "dev": {"services": {"svc-a": {"http": {"timeout_ms": 5000, "retries": 3}}}},
+    },
+}).encode(), "application/json")
+
+
+def test_sql_over_an_object_of_entries_names_rows_by_key():
+    result = documents.sql(CONFIG, "SELECT key FROM data WHERE http.timeout_ms >= 45000 AND http.retries = 0", path="$.environments.prod.services")
+    assert result["rows"] == [["svc-a"]]
+    assert result["records_path"] == "$.environments.prod.services"
+    # No path and no array: the root object's entries are the rows.
+    assert sorted(documents.sql(CONFIG, "SELECT key FROM data", path="$.environments")["rows"]) == [["dev"], ["prod"]]
+
+
+def test_entry_name_column_avoids_a_clash_with_an_own_key_field():
+    doc = load(json.dumps({"a": {"key": "own", "n": 1}}).encode(), "application/json")
+    assert documents.sql(doc, "SELECT _key, key, n FROM data")["rows"] == [["a", "own", 1]]
+
+
+def test_sql_on_a_scalar_path_is_a_typed_error():
     with pytest.raises(OpError) as exc:
-        documents.sql(LOG, "SELECT 1")
-    assert exc.value.code == "UNSUPPORTED_CONTENT_TYPE"
+        documents.sql(DOC, "SELECT 1", path="$.page")
+    assert exc.value.code == "PATH_NO_MATCH"
 
 
 # ── derive ────────────────────────────────────────────────────────────────────

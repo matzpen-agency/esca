@@ -122,7 +122,7 @@ async def esca_query(
     max_rows: Annotated[int, Field(ge=1, le=200)] = 50,
     materialize: Annotated[bool, Field(description="store all rows as new data; returns its ref")] = False,
 ) -> dict[str, Any]:
-    """One read-only SQL SELECT (DuckDB) over ALL stored records as table `data`: counts, sums, filters, top-k. #<JSONPath> on the ref picks the records array."""
+    """One read-only SQL SELECT (DuckDB) over ALL stored records as table `data`: counts, sums, filters, top-k. #<JSONPath> on the ref picks the records: an array, or an object (one row per entry, its name in column `key`). Text: one row per line (line_number, line)."""
     esca_id, path = _split_ref(ref)
     if materialize:
         return _derived(await _call(client.derive(esca_id, "sql", sql, path=path)))

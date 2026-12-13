@@ -40,7 +40,10 @@ Got a tool result →
                                → esca_query (SQL over table `data`); never the preview
     need specific records?     → esca_query … WHERE … LIMIT, esca_search, or esca_peek with #<JSONPath>
     unfamiliar shape?          → esca_describe first (fields, types, distributions, records path)
-    text or logs?              → esca_search for the pattern, then esca_peek around the hit
+    text or logs?              → esca_query over its lines (columns line_number, line) for ordered or filtered
+                                 questions; esca_search to find a pattern; esca_peek to read around a line
+    an object keyed by name (config, map)?
+                               → esca_query with #<JSONPath> to that object: one row per entry, name in `key`
     another tool needs the data?
                                → pass the ref (plus #<JSONPath> for part of it) as that argument;
                                  reshape first with esca_transform if the tool wants a different shape

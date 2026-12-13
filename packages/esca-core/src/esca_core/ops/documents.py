@@ -139,7 +139,10 @@ def describe(document: Document) -> dict[str, Any]:
     base = {"content_type": document.content_type, "size_bytes": len(document.raw)}
     if document.kind == "text":
         lines = document.value.splitlines()
-        return {**base, "type": "text", "line_count": len(lines), "first_lines": [line[:200] for line in lines[:5]]}
+        return {
+            **base, "type": "text", "line_count": len(lines), "first_lines": [line[:200] for line in lines[:5]],
+            "sql_table": "data(line_number, line)",
+        }
 
     value = document.value
     records_path = main_records_path(value)
@@ -338,38 +341,62 @@ def _sql_rows(document: Document, statement: str, path: str | None) -> list[dict
 
 
 def _sql_connection(document: Document, path: str | None) -> tuple[duckdb.DuckDBPyConnection, str | None]:
-    if not document.is_structured:
-        raise OpError("UNSUPPORTED_CONTENT_TYPE", "SQL needs JSON, NDJSON or CSV records; search text with find.", 415)
+    """A locked-down connection whose table `data` holds the document's records.
 
+    Records are: CSV rows; for text, one row per line (line_number, line); for JSON, the
+    array at `path` (default: the main array), or, when `path` (or the root) is an object
+    rather than an array, one row per entry with the entry's name in column `key`.
+    """
     con = duckdb.connect()
     con.execute(f"SET memory_limit='{SQL_MEMORY_LIMIT}'")
     con.execute("SET threads=2")
-    with tempfile.TemporaryDirectory() as directory:
-        if document.kind == "csv" and path in (None, "$"):
-            source, records_path = os.path.join(directory, "data.csv"), None
-            with open(source, "wb") as handle:
-                handle.write(document.raw)
-            # sample_size=-1: infer column types from every row, not the first few thousand.
-            con.execute("CREATE TABLE data AS SELECT * FROM read_csv_auto(?, sample_size=-1)", [source])
-        else:
-            records_path = path or main_records_path(document.value)
-            records = _select(document.value, records_path) if records_path else None
-            if not isinstance(records, list) or not records:
-                con.close()
-                raise OpError(
-                    "UNSUPPORTED_CONTENT_TYPE" if records_path is None else "PATH_NO_MATCH",
-                    "SQL needs a non-empty array of records; pass path to the array (see describe's records_path).",
-                    422,
-                )
-            source = os.path.join(directory, "data.ndjson")
-            with open(source, "w", encoding="utf-8") as handle:
-                for record in records:
-                    handle.write(_dumps(record if isinstance(record, dict) else {"value": record}))
-                    handle.write("\n")
-            # sample_size=-1: a field that first appears late in the records must not be dropped.
-            con.execute("CREATE TABLE data AS SELECT * FROM read_json_auto(?, format='newline_delimited', sample_size=-1)", [source])
+    try:
+        with tempfile.TemporaryDirectory() as directory:
+            if document.kind == "csv" and path in (None, "$"):
+                source, records_path = os.path.join(directory, "data.csv"), None
+                with open(source, "wb") as handle:
+                    handle.write(document.raw)
+                # sample_size=-1: infer column types from every row, not the first few thousand.
+                con.execute("CREATE TABLE data AS SELECT * FROM read_csv_auto(?, sample_size=-1)", [source])
+            else:
+                records_path, rows = _sql_rows_of(document, path)
+                source = os.path.join(directory, "data.ndjson")
+                with open(source, "w", encoding="utf-8") as handle:
+                    for row in rows:
+                        handle.write(_dumps(row))
+                        handle.write("\n")
+                # sample_size=-1: a field that first appears late in the records must not be dropped.
+                con.execute("CREATE TABLE data AS SELECT * FROM read_json_auto(?, format='newline_delimited', sample_size=-1)", [source])
+    except BaseException:
+        con.close()
+        raise
     _lock_down(con)
     return con, records_path
+
+
+def _sql_rows_of(document: Document, path: str | None) -> tuple[str | None, list[dict[str, Any]]]:
+    if document.kind == "text":
+        if path not in (None, "$"):
+            raise OpError("UNSUPPORTED_CONTENT_TYPE", "Text payloads only support the path '$'.", 415)
+        return None, [{"line_number": number, "line": line} for number, line in enumerate(document.value.splitlines(), start=1)]
+
+    records_path = path or main_records_path(document.value) or "$"
+    records = _select(document.value, records_path)
+    if isinstance(records, dict):
+        records = _entries(records)
+    if not isinstance(records, list) or not records:
+        raise OpError(
+            "PATH_NO_MATCH",
+            "SQL needs a non-empty array, or an object of entries, at the path (see describe's records_path).",
+            422,
+        )
+    return records_path, [record if isinstance(record, dict) else {"value": record} for record in records]
+
+
+def _entries(mapping: dict[str, Any]) -> list[dict[str, Any]]:
+    """An object as rows: its name in `key` (or `_key` if the entries have their own `key`)."""
+    name_column = "_key" if any(isinstance(v, dict) and "key" in v for v in mapping.values()) else "key"
+    return [{name_column: key, **value} if isinstance(value, dict) else {name_column: key, "value": value} for key, value in mapping.items()]
 
 
 def _lock_down(con: duckdb.DuckDBPyConnection) -> None:

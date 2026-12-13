@@ -18,7 +18,11 @@ bounded results. Failures are `esca_error`s (see [ERRORS.md](ERRORS.md)).
 - DuckDB SQL, exactly one read-only `SELECT`/`WITH` statement. The table is always `data`.
 - JSON: `data` is the top-level array, or the largest array under a top-level object (`records_path` in
   `esca_describe`). Use `#<JSONPath>` on the ref to pick another array: `esca://<id>#$.customers`.
+- An **object** at the path (e.g. services keyed by name) becomes one row per entry, with the entry's name
+  in column `key` (`_key` if the entries have their own `key` field):
+  `esca_query ref="esca://<id>#$.environments.prod.services" sql="SELECT key FROM data WHERE http.retries = 0"`.
 - CSV: one row per line, column types inferred from every row.
+- Text and logs: one row per line, columns `line_number` and `line`.
 - Nested objects are struct columns: `SELECT customer.city FROM data`.
 - Rows stop at `max_rows` and at a token budget; `truncated: true` means more rows exist. Aggregate further,
   or `materialize=true` to keep every row as a new ref and page through it with `esca_peek`.

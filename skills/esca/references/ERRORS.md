@@ -17,7 +17,7 @@ call again".
 | `QUERY_TIMEOUT` | The query ran too long | Filter earlier, avoid self-joins, aggregate |
 | `INVALID_EXPRESSION` | Bad JMESPath or JSON Patch | Fix the expression (numbers in JMESPath filters use backticks) |
 | `INVALID_ARGUMENT` | An argument is out of range or not allowed (e.g. `#path` where the tool needs the whole data) | Follow the message |
-| `UNSUPPORTED_CONTENT_TYPE` | The operation does not apply to this kind of data (e.g. SQL on plain text, anything on binary) | Use `esca_search` / `esca_peek` for text; pass binary refs to tools that accept files |
+| `UNSUPPORTED_CONTENT_TYPE` | The operation does not apply to this kind of data (e.g. a `#path` on plain text, anything on binary) | Query text as lines without a path; pass binary refs to tools that accept files |
 | `ESCA_UNAVAILABLE` | Storage is temporarily down | Retry later, or narrow the original request so its result fits inline |
 
 ## When storage is unavailable
