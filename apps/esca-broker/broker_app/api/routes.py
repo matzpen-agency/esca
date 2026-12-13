@@ -404,10 +404,12 @@ async def copy_data(
         expires_at=pointer.expires_at,
         meta=pointer.meta,
     )
+    # Read before commit: the commit expires new_pointer, and reloading it here would
+    # need IO outside the async session (MissingGreenlet, HTTP 500).
+    response = {"esca_id": str(new_esca_id), "tier": new_pointer.tier, "size_bytes": new_pointer.size_bytes}
     db.add(new_pointer)
     await db.commit()
-    
-    return {"esca_id": str(new_esca_id), "tier": new_pointer.tier, "size_bytes": new_pointer.size_bytes}
+    return response
 
 async def _get_pointer(esca_id: uuid.UUID, api_key: Optional[ApiKey], db: AsyncSession, require_write: bool = False) -> EscaPointer:
     stmt = select(EscaPointer).where(EscaPointer.esca_id == esca_id)
