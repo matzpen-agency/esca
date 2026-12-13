@@ -5,9 +5,29 @@ import asyncio
 from abc import ABC, abstractmethod
 from typing import List, Optional
 
+DEFAULT_RUNNER_IMAGE = "python:3.12-slim"
+DEFAULT_K8S_CPU_REQUEST = "125m"
+DEFAULT_K8S_CPU_LIMIT = "500m"
+DEFAULT_K8S_MEMORY_REQUEST = "128Mi"
+DEFAULT_K8S_MEMORY_LIMIT = "128Mi"
+
+
+def _str_env(name: str, default: str) -> str:
+    val = os.getenv(name, "").strip()
+    return val or default
+
+
 def _optional_int_env(name: str) -> Optional[int]:
     val = os.getenv(name, "").strip()
-    return int(val) if val else None
+    if not val:
+        return None
+    try:
+        parsed = int(val)
+    except ValueError as exc:
+        raise ValueError(f"Environment variable {name} must be a non-negative integer, got {val!r}") from exc
+    if parsed < 0:
+        raise ValueError(f"Environment variable {name} must be a non-negative integer, got {parsed}")
+    return parsed
 
 class ExecutionResult:
     def __init__(self, success: bool, stdout: str = "", stderr: str = "", error: str = None, logs: List[str] = None):
@@ -167,21 +187,19 @@ class K8sExecutor(BaseExecutor):
         except:
             config.load_kube_config()
         self.v1 = client.CoreV1Api()
-        self.namespace = os.getenv("K8S_NAMESPACE", "default")
-        self.image = os.getenv("K8S_RUNNER_IMAGE", "python:3.12-slim").strip() or "python:3.12-slim"
+        self.namespace = _str_env("K8S_NAMESPACE", "default")
+        self.image = _str_env("K8S_RUNNER_IMAGE", DEFAULT_RUNNER_IMAGE)
         self.image_pull_secret = os.getenv("K8S_IMAGE_PULL_SECRET", "").strip() or None
-        self.cpu_request = os.getenv("K8S_RUNNER_CPU_REQUEST", "125m").strip() or "125m"
-        self.cpu_limit = os.getenv("K8S_RUNNER_CPU_LIMIT", "500m").strip() or "500m"
-        self.memory_request = os.getenv("K8S_RUNNER_MEMORY_REQUEST", "128Mi").strip() or "128Mi"
-        self.memory_limit = os.getenv("K8S_RUNNER_MEMORY_LIMIT", "128Mi").strip() or "128Mi"
+        self.cpu_request = _str_env("K8S_RUNNER_CPU_REQUEST", DEFAULT_K8S_CPU_REQUEST)
+        self.cpu_limit = _str_env("K8S_RUNNER_CPU_LIMIT", DEFAULT_K8S_CPU_LIMIT)
+        self.memory_request = _str_env("K8S_RUNNER_MEMORY_REQUEST", DEFAULT_K8S_MEMORY_REQUEST)
+        self.memory_limit = _str_env("K8S_RUNNER_MEMORY_LIMIT", DEFAULT_K8S_MEMORY_LIMIT)
         self.run_as_user = _optional_int_env("K8S_RUN_AS_USER")
         self.run_as_group = _optional_int_env("K8S_RUN_AS_GROUP")
         self.fs_group = _optional_int_env("K8S_FS_GROUP")
 
-    async def run_python(self, code: str, data_url: str, api_key: str) -> ExecutionResult:
+    def _build_pod_spec(self, pod_name: str, wrapped_code: str):
         from kubernetes import client
-        wrapped_code = self.wrap_code(code, data_url, api_key)
-        pod_name = f"esca-runner-{uuid.uuid4().hex[:8]}"
 
         container_sc_kwargs = {
             "run_as_non_root": True,
@@ -226,10 +244,15 @@ class K8sExecutor(BaseExecutor):
                 client.V1LocalObjectReference(name=self.image_pull_secret)
             ]
 
-        pod_spec = client.V1Pod(
+        return client.V1Pod(
             metadata=client.V1ObjectMeta(name=pod_name),
             spec=client.V1PodSpec(**pod_spec_kwargs),
         )
+
+    async def run_python(self, code: str, data_url: str, api_key: str) -> ExecutionResult:
+        wrapped_code = self.wrap_code(code, data_url, api_key)
+        pod_name = f"esca-runner-{uuid.uuid4().hex[:8]}"
+        pod_spec = self._build_pod_spec(pod_name, wrapped_code)
         
         try:
             self.v1.create_namespaced_pod(namespace=self.namespace, body=pod_spec)

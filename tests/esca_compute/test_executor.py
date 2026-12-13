@@ -79,8 +79,24 @@ async def test_wrap_code_empty():
     wrapped = executor.wrap_code("", "url", "key")
     assert "        pass" in wrapped
 
+K8S_ENV_VARS = (
+    "K8S_NAMESPACE",
+    "K8S_RUNNER_IMAGE",
+    "K8S_IMAGE_PULL_SECRET",
+    "K8S_RUNNER_CPU_REQUEST",
+    "K8S_RUNNER_CPU_LIMIT",
+    "K8S_RUNNER_MEMORY_REQUEST",
+    "K8S_RUNNER_MEMORY_LIMIT",
+    "K8S_RUN_AS_USER",
+    "K8S_RUN_AS_GROUP",
+    "K8S_FS_GROUP",
+)
+
 @pytest.mark.asyncio
-async def test_k8s_executor_success():
+async def test_k8s_executor_success(monkeypatch):
+    for var in K8S_ENV_VARS:
+        monkeypatch.delenv(var, raising=False)
+
     with patch("kubernetes.config.load_kube_config"), \
          patch("kubernetes.client.CoreV1Api") as mock_api_class:
         
@@ -156,6 +172,45 @@ async def test_k8s_executor_env_overrides(monkeypatch):
         assert container.resources.limits == {"cpu": "1000m", "memory": "256Mi"}
         assert container.security_context.run_as_user == 1000
         assert container.security_context.run_as_group == 1000
+
+@pytest.mark.asyncio
+async def test_k8s_executor_whitespace_and_partial_fs_group(monkeypatch):
+    for var in K8S_ENV_VARS:
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("K8S_RUNNER_IMAGE", "   ")
+    monkeypatch.setenv("K8S_RUN_AS_USER", "   ")
+    monkeypatch.setenv("K8S_FS_GROUP", "2000")
+
+    with patch("kubernetes.config.load_kube_config"), \
+         patch("kubernetes.client.CoreV1Api") as mock_api_class:
+
+        mock_api = MagicMock()
+        mock_api_class.return_value = mock_api
+        mock_pod_succeeded = MagicMock()
+        mock_pod_succeeded.status.phase = "Succeeded"
+        mock_api.read_namespaced_pod.return_value = mock_pod_succeeded
+        mock_api.read_namespaced_pod_log.return_value = "ok"
+
+        executor = K8sExecutor()
+        result = await executor.run_python("print(1)", "url", "key")
+
+        assert result.success is True
+        pod = mock_api.create_namespaced_pod.call_args.kwargs["body"]
+        assert pod.spec.security_context.fs_group == 2000
+        assert pod.spec.security_context.run_as_user is None
+        assert pod.spec.containers[0].image == "python:3.12-slim"
+        assert pod.spec.containers[0].security_context.run_as_user is None
+
+@pytest.mark.parametrize("bad_value", ["not-an-int", "-1"])
+def test_k8s_executor_invalid_uid_env_raises(monkeypatch, bad_value):
+    for var in K8S_ENV_VARS:
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("K8S_RUN_AS_USER", bad_value)
+
+    with patch("kubernetes.config.load_kube_config"), \
+         patch("kubernetes.client.CoreV1Api"):
+        with pytest.raises(ValueError, match="K8S_RUN_AS_USER"):
+            K8sExecutor()
 
 @pytest.mark.asyncio
 async def test_docker_executor_failure():
