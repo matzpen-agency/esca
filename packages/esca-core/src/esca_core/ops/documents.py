@@ -92,14 +92,56 @@ def _decode(raw: bytes) -> str:
 
 def select(document: Document, path: str, max_bytes: int = MAX_RESPONSE_BYTES) -> Any:
     """The value at a JSONPath (a list of matches for wildcard/filter/slice paths)."""
+    value = _selected(document, path)
+    _check_size(value, max_bytes, "The selected value")
+    return value
+
+
+_UTF8_BOM = b"\xef\xbb\xbf"
+
+
+def select_json(document: Document, path: str, max_bytes: int = MAX_RESPONSE_BYTES) -> bytes:
+    """
+    select(), encoded as UTF-8 JSON. The whole of a JSON document is its stored bytes:
+    load() has already proven them valid JSON, so they are neither re-encoded nor copied
+    into a Python structure a second time (the bytes are exactly what was saved).
+    """
+    whole_document = (
+        path == "$" and document.kind == "json" and not _is_json_lines(document.content_type)
+        and not document.raw.startswith(_UTF8_BOM) and _is_utf8(document.raw)
+    )
+    if whole_document:
+        encoded = document.raw.strip()
+    else:
+        encoded = _dumps(_selected(document, path)).encode("utf-8")
+    if len(encoded) > max_bytes:
+        raise OpError(
+            "RESULT_TOO_LARGE",
+            f"The selected value is {len(encoded)} bytes, over the {max_bytes}-byte limit. Narrow the path, or page with peek.",
+            413,
+        )
+    return encoded
+
+
+def _is_json_lines(content_type: str) -> bool:
+    # NDJSON loads as a list of records, but its bytes are not one JSON value.
+    return "ndjson" in content_type or "jsonlines" in content_type
+
+
+def _is_utf8(raw: bytes) -> bool:
+    try:
+        raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
+
+
+def _selected(document: Document, path: str) -> Any:
     if document.kind == "text":
         if path != "$":
             raise OpError("UNSUPPORTED_CONTENT_TYPE", "Text payloads only support the path '$'.", 415)
-        value = document.value
-    else:
-        value = _select(document.value, path)
-    _check_size(value, max_bytes, "The selected value")
-    return value
+        return document.value
+    return _select(document.value, path)
 
 
 def _select(value: Any, path: str) -> Any:

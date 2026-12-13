@@ -14,7 +14,7 @@ import json
 import uuid
 from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
@@ -84,35 +84,41 @@ async def _run(function, *args, **kwargs):
         raise HTTPException(status_code=exc.status, detail={"code": exc.code, "message": exc.message})
 
 
+def _json(payload: dict[str, Any]) -> Response:
+    """Serialize once with json, bypassing FastAPI's jsonable_encoder (~250 ms for a 5 MB value)."""
+    return Response(content=json.dumps(payload, ensure_ascii=False, separators=(",", ":")), media_type="application/json")
+
+
 @router.get("/{esca_id}/describe")
 async def describe(esca_id: uuid.UUID, principal: Principal = Depends(get_current_principal), db: AsyncSession = Depends(get_db), redis=Depends(get_redis), mongo=Depends(get_mongo), s3=Depends(get_s3)):
     pointer, document = await _document(esca_id, principal, db, redis, mongo, s3)
     described = await _run(documents.describe, document)
-    return {"esca_id": str(esca_id), "expires_at": _iso(pointer.expires_at), "parent_id": _str(pointer.parent_id), **described}
+    return _json({"esca_id": str(esca_id), "expires_at": _iso(pointer.expires_at), "parent_id": _str(pointer.parent_id), **described})
 
 
 @router.post("/{esca_id}/select")
 async def select_value(esca_id: uuid.UUID, body: SelectRequest, principal: Principal = Depends(get_current_principal), db: AsyncSession = Depends(get_db), redis=Depends(get_redis), mongo=Depends(get_mongo), s3=Depends(get_s3)):
     _, document = await _document(esca_id, principal, db, redis, mongo, s3)
-    return {"value": await _run(documents.select, document, body.path, body.max_bytes)}
+    encoded = await _run(documents.select_json, document, body.path, body.max_bytes)
+    return Response(content=b'{"value":' + encoded + b"}", media_type="application/json")
 
 
 @router.post("/{esca_id}/peek")
 async def peek(esca_id: uuid.UUID, body: PeekRequest, principal: Principal = Depends(get_current_principal), db: AsyncSession = Depends(get_db), redis=Depends(get_redis), mongo=Depends(get_mongo), s3=Depends(get_s3)):
     _, document = await _document(esca_id, principal, db, redis, mongo, s3)
-    return await _run(documents.peek, document, body.path, body.cursor, body.limit, body.max_bytes)
+    return _json(await _run(documents.peek, document, body.path, body.cursor, body.limit, body.max_bytes))
 
 
 @router.post("/{esca_id}/find")
 async def find(esca_id: uuid.UUID, body: FindRequest, principal: Principal = Depends(get_current_principal), db: AsyncSession = Depends(get_db), redis=Depends(get_redis), mongo=Depends(get_mongo), s3=Depends(get_s3)):
     _, document = await _document(esca_id, principal, db, redis, mongo, s3)
-    return await _run(documents.find, document, body.pattern, body.path, body.max_matches)
+    return _json(await _run(documents.find, document, body.pattern, body.path, body.max_matches))
 
 
 @router.post("/{esca_id}/sql")
 async def run_sql(esca_id: uuid.UUID, body: SqlRequest, principal: Principal = Depends(get_current_principal), db: AsyncSession = Depends(get_db), redis=Depends(get_redis), mongo=Depends(get_mongo), s3=Depends(get_s3)):
     _, document = await _document(esca_id, principal, db, redis, mongo, s3)
-    return await _run(documents.sql, document, body.sql, body.path, body.max_rows, body.max_bytes)
+    return _json(await _run(documents.sql, document, body.sql, body.path, body.max_rows, body.max_bytes))
 
 
 @router.post("/{esca_id}/derive")

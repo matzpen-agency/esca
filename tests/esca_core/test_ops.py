@@ -244,3 +244,36 @@ def test_derive_ops_never_modify_the_document():
 def test_derive_errors_are_typed(op, expression):
     with pytest.raises(OpError):
         documents.derive(DOC, op, expression)
+
+
+# ── select_json: the encoded form the /select route returns ─────────────────────
+
+@pytest.mark.parametrize(
+    "raw, content_type, path",
+    [
+        (b'  {"b": 1.10, "a": "\xd7\xa9\xd7\x9c\xd7\x95\xd7\x9d", "n": [1, 2]}\n', "application/json", "$"),
+        (b'[{"id": 1}, {"id": 2}]', "application/json", "$[1]"),
+        (b'{"id": 1}\n{"id": 2}\n', "application/x-ndjson", "$"),
+        ("line one\nline two".encode(), "text/plain", "$"),
+        (b'\xef\xbb\xbf{"a": 1}', "application/json", "$"),
+        (b'[1, 2, 3]', "", "$"),
+    ],
+)
+def test_select_json_is_the_selected_value(raw, content_type, path):
+    document = documents.load(raw, content_type)
+    encoded = documents.select_json(document, path)
+    assert json.loads(encoded) == documents.select(document, path)
+
+
+def test_select_json_returns_a_whole_document_byte_for_byte():
+    raw = b'{"b": 1.10,  "a": "\xd7\xa9"}'
+    assert documents.select_json(documents.load(raw, "application/json"), "$") == raw
+
+
+def test_select_json_enforces_the_byte_limit():
+    raw = json.dumps(["ש" * 100]).encode()  # 2 bytes per character
+    document = documents.load(raw, "application/json")
+    with pytest.raises(documents.OpError) as error:
+        documents.select_json(document, "$", max_bytes=len(raw) - 1)
+    assert error.value.code == "RESULT_TOO_LARGE"
+    assert documents.select_json(document, "$", max_bytes=len(raw)) == raw
