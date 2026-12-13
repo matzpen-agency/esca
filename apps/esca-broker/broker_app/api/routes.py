@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 import uuid
 import json
 from esca_core.utils import validate_json_schema, json_to_markdown, json_diff
-from broker_app.api.logic import get_payload_from_tier
+from broker_app.api.logic import get_payload_from_tier, store_payload_in_tier
 
 router = APIRouter(tags=["Storage"])
 
@@ -39,20 +39,7 @@ async def save_data(
 
     esca_id = uuid.uuid4()
     key_path = str(esca_id)
-    
-    # Tier logic
-    tier = None
-    if redis is not None and size_bytes < 1_000_000:
-        await redis.set_payload(key_path, payload)
-        tier = "redis"
-    elif mongo is not None and size_bytes <= 50_000_000:
-        await mongo.set_payload(key_path, payload)
-        tier = "mongo"
-    elif s3 is not None:
-        await s3.set_payload(key_path, payload)
-        tier = "s3"
-    else:
-        raise HTTPException(status_code=500, detail="No storage tiers available for this payload size")
+    tier = await store_payload_in_tier(key_path, payload, redis, mongo, s3)
 
     pointer = EscaPointer(
         esca_id=esca_id,

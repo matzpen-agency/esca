@@ -11,6 +11,7 @@ from broker_app.api.mgmt import run_data_purge
 from broker_app.api.deps import engine
 
 from broker_app.api.routes import router
+from broker_app.api.ops import router as ops_router
 from broker_app.api.mgmt import router as mgmt_router
 from broker_app.api.users import router as users_router
 from broker_app.api.oidc import oauth
@@ -110,6 +111,7 @@ app.add_middleware(SessionMiddleware, secret_key=settings.JWT_SECRET)
 app.add_middleware(ProxyHeadersMiddleware, trusted_hosts="*")
 
 app.include_router(router, prefix="/storage")
+app.include_router(ops_router, prefix="/storage")
 app.include_router(mgmt_router, prefix="/mgmt")
 app.include_router(users_router, prefix="/users")
 

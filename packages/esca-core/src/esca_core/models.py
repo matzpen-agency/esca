@@ -58,6 +58,8 @@ class EscaPointer(SQLModel, table=True):
     expires_at: Optional[datetime] = Field(default=None, index=True)
     # Caller-supplied provenance (e.g. source tool, trace id); small, never the payload.
     meta: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False, server_default="{}"))
+    # Set on pointers derived from another one (select, transform, patch, sql); the parent is never modified.
+    parent_id: Optional[uuid.UUID] = Field(default=None, index=True)
 
 # --- API Schemas ---
 

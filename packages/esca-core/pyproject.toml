@@ -13,6 +13,7 @@ dependencies = [
     "duckdb>=1.1.0",
     "jsonschema>=4.21.1",
     "jsonpatch>=1.33",
+    "jmespath>=1.0.1",
     "dictdiffer>=0.9.0"
 ]
 
