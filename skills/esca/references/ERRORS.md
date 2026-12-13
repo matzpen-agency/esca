@@ -6,7 +6,7 @@ call again".
 
 | Code | Cause | Recovery |
 |---|---|---|
-| `REF_NOT_FOUND` | Unknown id, deleted data, or another project's data (indistinguishable on purpose) | Use a ref you received in this session |
+| `REF_NOT_FOUND` | Unknown id, deleted data, or another caller's or project's data (indistinguishable on purpose) | Use a ref you received in this session |
 | `REF_EXPIRED` | The data is past its TTL | Call the tool that produced it again; use the new ref |
 | `PATH_NO_MATCH` | A valid path that selects nothing (or a definite path that is missing) | `esca_describe`, then fix the path |
 | `INVALID_PATH` | Syntax outside the supported subset (e.g. `..`, `&&`) | Rewrite with the subset, or use `esca_query` / `esca_transform` |

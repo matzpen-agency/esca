@@ -87,7 +87,7 @@ Errors are `{"kind": "esca_error", "code": …, "message": …, "retryable": …
 | `RESOLVED_TOO_LARGE`, `RESULT_TOO_LARGE` | Send or ask for less: narrower path, `LIMIT`/`OFFSET` batches, smaller pages |
 | `INVALID_SQL` | One `SELECT` over `data`; check column names with `esca_describe` |
 | `REF_EXPIRED` | Call the producing tool again |
-| `REF_NOT_FOUND` | Use a ref you actually received; refs of other projects are not visible |
+| `REF_NOT_FOUND` | Use a ref you actually received; refs of other callers and projects are not visible |
 
 ## More
 
