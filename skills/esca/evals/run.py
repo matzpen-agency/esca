@@ -183,7 +183,7 @@ def report(rows: list[dict], meta: dict) -> str:
              f"- Esca `{meta['esca_commit']}`; arms: none / condensed (esca-mcp initialize instructions) / full (SKILL.md + references)", "",
              "| Scope | Arm | Success | Input tokens | First request | Tool calls | Answered from a sample | Violations per run |",
              "|---|---|---|---|---|---|---|---|"]
-    keys = ["large", "small", *sorted({r["task"] for r in rows})]
+    keys = ["large", "small", *sorted({r["task"] for r in rows} - {"large", "small"})]  # the "small" task is also its category
     summary = {}
     for key in keys:
         for arm in ARMS:
