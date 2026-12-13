@@ -28,7 +28,7 @@ async def test_redis_client_init_config():
 async def test_redis_client_key_prefix():
     url = "redis://localhost:6379"
     with patch("esca_core.storage.redis_client.redis.ConnectionPool.from_url"):
-        with patch("esca_core.storage.redis_client.redis.Redis.from_pool") as mock_from_pool:
+        with patch("esca_core.storage.redis_client.redis.Redis") as mock_from_pool:
             mock_redis = MagicMock()
             mock_from_pool.return_value = mock_redis
             

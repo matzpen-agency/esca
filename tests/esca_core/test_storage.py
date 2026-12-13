@@ -54,7 +54,7 @@ async def test_redis_client_set_get():
     import fakeredis.aioredis
     mock_redis = fakeredis.aioredis.FakeRedis()
     
-    with patch("esca_core.storage.redis_client.redis.Redis.from_pool", return_value=mock_redis):
+    with patch("esca_core.storage.redis_client.redis.Redis", return_value=mock_redis):
         client = RedisClient("redis://test")
         
         payload = b"binary data"
@@ -351,3 +351,20 @@ async def test_s3_client_regex_search_truncation():
         matches = await client.regex_search("k", "match")
         assert len(matches) == 1001
         assert matches[-1] == "... [truncated]"
+
+
+@pytest.mark.asyncio
+async def test_redis_requests_never_close_the_shared_pool():
+    # Regression: each request used to build a client that owned the pool and disconnected
+    # it on exit, cutting off every other request in flight.
+    import asyncio
+    import fakeredis.aioredis
+
+    client = RedisClient("redis://test")
+    client._redis = fakeredis.aioredis.FakeRedis()
+    with patch.object(client._pool, "disconnect", new_callable=AsyncMock) as disconnect:
+        await asyncio.gather(*(client.set_payload(f"k{i}", b"v") for i in range(50)))
+        assert await asyncio.gather(*(client.get_payload(f"k{i}") for i in range(50))) == [b"v"] * 50
+        disconnect.assert_not_awaited()
+        await client.close()
+        disconnect.assert_awaited_once()

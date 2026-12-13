@@ -35,6 +35,10 @@ class RedisClient:
                 kwargs['ssl_cert_reqs'] = "required"
         
         self._pool = redis.ConnectionPool.from_url(url, max_connections=50, **kwargs)
+        # One client for every request, borrowing the shared pool. (Redis.from_pool would make
+        # each client own the pool, and closing it after a request disconnected the pool under
+        # every other request in flight: concurrent saves failed with "Connection closed".)
+        self._redis = redis.Redis(connection_pool=self._pool)
 
     def _get_full_key(self, key: str) -> str:
         if self._key_prefix:
@@ -43,26 +47,20 @@ class RedisClient:
 
     @property
     def client(self) -> redis.Redis:
-        return redis.Redis.from_pool(self._pool)
+        return self._redis
 
     async def get_payload(self, key: str) -> Optional[bytes]:
-        full_key = self._get_full_key(key)
-        async with self.client as client:
-            return await client.get(full_key)
+        return await self._redis.get(self._get_full_key(key))
 
     async def set_payload(self, key: str, payload: bytes, timeout: Optional[int] = None) -> None:
-        full_key = self._get_full_key(key)
-        async with self.client as client:
-            await client.set(full_key, payload, ex=timeout)
+        await self._redis.set(self._get_full_key(key), payload, ex=timeout)
 
     async def delete_payload(self, key: str) -> None:
-        full_key = self._get_full_key(key)
-        async with self.client as client:
-            await client.delete(full_key)
+        await self._redis.delete(self._get_full_key(key))
 
     async def ping(self) -> bool:
-        async with self.client as client:
-            return await asyncio.wait_for(client.ping(), timeout=2.0)
+        return await asyncio.wait_for(self._redis.ping(), timeout=2.0)
 
     async def close(self):
+        await self._redis.aclose()
         await self._pool.disconnect()
