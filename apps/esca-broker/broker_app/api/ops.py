@@ -3,7 +3,8 @@ Tier-independent read and derive operations on a stored pointer.
 
 Unlike the older /query, /search, /project, /slice and /aggregate routes, these work
 the same on every storage tier, bound every response, and return typed errors
-({"code", "message"}). They require an API key of the pointer's own project.
+({"code", "message"}). They require an API key of the pointer's own project, or a
+scoped token of the pointer's own scope.
 
 Derive never modifies a pointer: it stores the result as a new pointer whose
 parent_id is the source and which expires with it.
@@ -18,11 +19,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
-from broker_app.api.auth import get_current_api_key
+from broker_app.api.auth import Principal, get_current_principal
 from broker_app.api.deps import get_db, get_mongo, get_redis, get_s3
-from broker_app.api.logic import get_payload_from_tier, store_payload_in_tier
+from broker_app.api.logic import commit_or_discard, get_payload_from_tier, store_payload_in_tier
 from broker_app.api.routes import _get_pointer
-from esca_core.models import ApiKey, EscaPointer, Project
+from esca_core.models import EscaPointer, Project
 from esca_core.ops import documents
 from esca_core.ops.documents import OpError
 
@@ -66,9 +67,9 @@ class DeriveRequest(_Request):
     path: Optional[str] = Field(None, description="For op=sql: the array of records to query.")
 
 
-async def _document(esca_id: uuid.UUID, api_key: ApiKey, db, redis, mongo, s3) -> tuple[EscaPointer, documents.Document]:
-    # require_write=True restricts access to pointers of the caller's own project.
-    pointer = await _get_pointer(esca_id, api_key, db, require_write=True)
+async def _document(esca_id: uuid.UUID, principal: Principal, db, redis, mongo, s3) -> tuple[EscaPointer, documents.Document]:
+    # require_write=True restricts access to pointers of the caller's own project (and scope).
+    pointer = await _get_pointer(esca_id, principal, db, require_write=True)
     raw = await get_payload_from_tier(pointer, redis, mongo, s3)
     if raw is None:
         raise HTTPException(status_code=404, detail={"code": "REF_NOT_FOUND", "message": "The stored payload no longer exists."})
@@ -84,43 +85,43 @@ async def _run(function, *args, **kwargs):
 
 
 @router.get("/{esca_id}/describe")
-async def describe(esca_id: uuid.UUID, api_key: ApiKey = Depends(get_current_api_key), db: AsyncSession = Depends(get_db), redis=Depends(get_redis), mongo=Depends(get_mongo), s3=Depends(get_s3)):
-    pointer, document = await _document(esca_id, api_key, db, redis, mongo, s3)
+async def describe(esca_id: uuid.UUID, principal: Principal = Depends(get_current_principal), db: AsyncSession = Depends(get_db), redis=Depends(get_redis), mongo=Depends(get_mongo), s3=Depends(get_s3)):
+    pointer, document = await _document(esca_id, principal, db, redis, mongo, s3)
     described = await _run(documents.describe, document)
     return {"esca_id": str(esca_id), "expires_at": _iso(pointer.expires_at), "parent_id": _str(pointer.parent_id), **described}
 
 
 @router.post("/{esca_id}/select")
-async def select_value(esca_id: uuid.UUID, body: SelectRequest, api_key: ApiKey = Depends(get_current_api_key), db: AsyncSession = Depends(get_db), redis=Depends(get_redis), mongo=Depends(get_mongo), s3=Depends(get_s3)):
-    _, document = await _document(esca_id, api_key, db, redis, mongo, s3)
+async def select_value(esca_id: uuid.UUID, body: SelectRequest, principal: Principal = Depends(get_current_principal), db: AsyncSession = Depends(get_db), redis=Depends(get_redis), mongo=Depends(get_mongo), s3=Depends(get_s3)):
+    _, document = await _document(esca_id, principal, db, redis, mongo, s3)
     return {"value": await _run(documents.select, document, body.path, body.max_bytes)}
 
 
 @router.post("/{esca_id}/peek")
-async def peek(esca_id: uuid.UUID, body: PeekRequest, api_key: ApiKey = Depends(get_current_api_key), db: AsyncSession = Depends(get_db), redis=Depends(get_redis), mongo=Depends(get_mongo), s3=Depends(get_s3)):
-    _, document = await _document(esca_id, api_key, db, redis, mongo, s3)
+async def peek(esca_id: uuid.UUID, body: PeekRequest, principal: Principal = Depends(get_current_principal), db: AsyncSession = Depends(get_db), redis=Depends(get_redis), mongo=Depends(get_mongo), s3=Depends(get_s3)):
+    _, document = await _document(esca_id, principal, db, redis, mongo, s3)
     return await _run(documents.peek, document, body.path, body.cursor, body.limit, body.max_bytes)
 
 
 @router.post("/{esca_id}/find")
-async def find(esca_id: uuid.UUID, body: FindRequest, api_key: ApiKey = Depends(get_current_api_key), db: AsyncSession = Depends(get_db), redis=Depends(get_redis), mongo=Depends(get_mongo), s3=Depends(get_s3)):
-    _, document = await _document(esca_id, api_key, db, redis, mongo, s3)
+async def find(esca_id: uuid.UUID, body: FindRequest, principal: Principal = Depends(get_current_principal), db: AsyncSession = Depends(get_db), redis=Depends(get_redis), mongo=Depends(get_mongo), s3=Depends(get_s3)):
+    _, document = await _document(esca_id, principal, db, redis, mongo, s3)
     return await _run(documents.find, document, body.pattern, body.path, body.max_matches)
 
 
 @router.post("/{esca_id}/sql")
-async def run_sql(esca_id: uuid.UUID, body: SqlRequest, api_key: ApiKey = Depends(get_current_api_key), db: AsyncSession = Depends(get_db), redis=Depends(get_redis), mongo=Depends(get_mongo), s3=Depends(get_s3)):
-    _, document = await _document(esca_id, api_key, db, redis, mongo, s3)
+async def run_sql(esca_id: uuid.UUID, body: SqlRequest, principal: Principal = Depends(get_current_principal), db: AsyncSession = Depends(get_db), redis=Depends(get_redis), mongo=Depends(get_mongo), s3=Depends(get_s3)):
+    _, document = await _document(esca_id, principal, db, redis, mongo, s3)
     return await _run(documents.sql, document, body.sql, body.path, body.max_rows, body.max_bytes)
 
 
 @router.post("/{esca_id}/derive")
-async def derive(esca_id: uuid.UUID, body: DeriveRequest, api_key: ApiKey = Depends(get_current_api_key), db: AsyncSession = Depends(get_db), redis=Depends(get_redis), mongo=Depends(get_mongo), s3=Depends(get_s3)):
-    parent, document = await _document(esca_id, api_key, db, redis, mongo, s3)
+async def derive(esca_id: uuid.UUID, body: DeriveRequest, principal: Principal = Depends(get_current_principal), db: AsyncSession = Depends(get_db), redis=Depends(get_redis), mongo=Depends(get_mongo), s3=Depends(get_s3)):
+    parent, document = await _document(esca_id, principal, db, redis, mongo, s3)
     value = await _run(documents.derive, document, body.op, body.expression, body.path)
     payload = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
-    project = (await db.execute(select(Project).where(Project.id == api_key.project_id))).scalar_one_or_none()
+    project = (await db.execute(select(Project).where(Project.id == principal.project_id))).scalar_one_or_none()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
     if len(payload) > project.quota_bytes:
@@ -139,6 +140,7 @@ async def derive(esca_id: uuid.UUID, body: DeriveRequest, api_key: ApiKey = Depe
         expires_at=parent.expires_at,
         meta={**(parent.meta or {}), "derived_by": body.op, "expression": expression[:1000], "parent": str(parent.esca_id)},
         parent_id=parent.esca_id,
+        scope=parent.scope,  # derived data belongs to whoever owns its source
     )
     # Read before commit: the commit expires loaded objects, and reloading them here would
     # need IO outside the async session (MissingGreenlet).
@@ -151,7 +153,7 @@ async def derive(esca_id: uuid.UUID, body: DeriveRequest, api_key: ApiKey = Depe
         "expires_at": _iso(parent.expires_at),
     }
     db.add(pointer)
-    await db.commit()
+    await commit_or_discard(db, tier, str(new_id), redis, mongo, s3)
     return response
 
 

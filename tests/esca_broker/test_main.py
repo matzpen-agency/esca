@@ -7,7 +7,9 @@ from fastapi import FastAPI
 async def test_lifespan():
     app = FastAPI()
     
-    with patch("broker_app.main.RedisClient") as mock_redis_class, \
+    # Each tier is created only when its URL is configured (651da90); configure all three.
+    with patch.multiple("broker_app.main.settings", REDIS_URL="redis://test", MONGO_URL="mongodb://test", S3_ENDPOINT_URL="http://s3.test"), \
+         patch("broker_app.main.RedisClient") as mock_redis_class, \
          patch("broker_app.main.MongoClient") as mock_mongo_class, \
          patch("broker_app.main.S3Client") as mock_s3_class, \
          patch("broker_app.main.asyncio.sleep", side_effect=[None, Exception("Stop loop")]) as mock_sleep, \

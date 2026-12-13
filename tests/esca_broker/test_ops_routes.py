@@ -8,7 +8,7 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
-from broker_app.api.auth import get_current_api_key
+from broker_app.api.auth import Principal, get_current_principal
 from broker_app.api.deps import get_db, get_mongo, get_redis, get_s3
 from broker_app.main import app
 from esca_core.models import ApiKey, EscaPointer, Project
@@ -23,7 +23,7 @@ async def client(mock_db_session, mock_redis, mock_mongo, mock_s3):
     app.dependency_overrides[get_redis] = lambda: mock_redis
     app.dependency_overrides[get_mongo] = lambda: mock_mongo
     app.dependency_overrides[get_s3] = lambda: mock_s3
-    app.dependency_overrides[get_current_api_key] = lambda: ApiKey(id=uuid.uuid4(), project_id=PROJECT_ID, key_hash="h", is_active=True)
+    app.dependency_overrides[get_current_principal] = lambda: Principal(project_id=PROJECT_ID, api_key_id=uuid.uuid4())
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         yield ac
     app.dependency_overrides.clear()

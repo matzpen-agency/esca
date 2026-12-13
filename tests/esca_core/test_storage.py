@@ -5,6 +5,25 @@ from esca_core.storage.redis_client import RedisClient
 import json
 
 @pytest.mark.asyncio
+async def test_mongo_client_stores_exact_bytes_by_default():
+    with patch("esca_core.storage.mongo_client.AsyncIOMotorClient") as mock_motor:
+        mock_client = MagicMock()
+        mock_motor.return_value = mock_client
+        mock_collection = AsyncMock()
+        mock_client.get_database.return_value.get_collection.return_value = mock_collection
+        client = MongoClient("mongodb://test")
+
+        # Formatting, key order and non-ASCII text survive only if the bytes are kept as they are.
+        payload = '{"b": 1.10,  "a": "שלום"}'.encode()
+        await client.set_payload("test-key", payload)
+        mock_collection.insert_one.assert_called_once_with({"_id": "test-key", "data": payload, "type": "binary"})
+        mock_collection.update_one.assert_not_called()
+
+        mock_collection.find_one.return_value = {"_id": "test-key", "data": payload, "type": "binary"}
+        assert await client.get_payload("test-key") == payload
+
+
+@pytest.mark.asyncio
 async def test_mongo_client_set_get_json():
     with patch("esca_core.storage.mongo_client.AsyncIOMotorClient") as mock_motor:
         mock_client = MagicMock()
@@ -12,7 +31,7 @@ async def test_mongo_client_set_get_json():
         mock_collection = AsyncMock()
         mock_client.get_database.return_value.get_collection.return_value = mock_collection
         
-        client = MongoClient("mongodb://test")
+        client = MongoClient("mongodb://test", native_json=True)
         mock_motor.assert_called_with("mongodb://test", directConnection=True)
         
         # Test set_payload with JSON

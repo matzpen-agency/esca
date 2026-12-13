@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     REDIS_KEY_PREFIX: Optional[str] = None
     
     MONGO_URL: Optional[str] = None
+    # Store JSON payloads as native Mongo documents (needed only by the legacy /project,
+    # /slice, /aggregate and /patch routes). Off: payloads are kept byte for byte, faster.
+    MONGO_NATIVE_JSON: bool = False
     S3_ENDPOINT_URL: Optional[str] = None
     S3_VERIFY_SSL: bool = True
     AWS_ACCESS_KEY_ID: str = "minioadmin"

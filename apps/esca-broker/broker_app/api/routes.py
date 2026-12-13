@@ -2,21 +2,21 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 from broker_app.api.deps import get_db, get_redis, get_mongo, get_s3
-from broker_app.api.auth import get_current_api_key, get_optional_api_key
-from esca_core.models import ApiKey, EscaPointer, Project
+from broker_app.api.auth import Principal, get_current_principal, get_optional_principal, may_access
+from esca_core.models import EscaPointer, Project
 from typing import Optional
 from datetime import datetime, timedelta, timezone
 import uuid
 import json
 from esca_core.utils import validate_json_schema, json_to_markdown, json_diff
-from broker_app.api.logic import get_payload_from_tier, store_payload_in_tier
+from broker_app.api.logic import commit_or_discard, discard_payload, get_payload_from_tier, store_payload_in_tier
 
 router = APIRouter(tags=["Storage"])
 
 @router.post("/save")
 async def save_data(
     request: Request,
-    api_key: ApiKey = Depends(get_current_api_key),
+    principal: Principal = Depends(get_current_principal),
     db: AsyncSession = Depends(get_db),
     redis = Depends(get_redis),
     mongo = Depends(get_mongo),
@@ -26,7 +26,7 @@ async def save_data(
     size_bytes = len(payload)
     content_type, ttl_seconds, meta = _parse_save_headers(request)
 
-    stmt = select(Project).where(Project.id == api_key.project_id)
+    stmt = select(Project).where(Project.id == principal.project_id)
     project_result = await db.execute(stmt)
     project = project_result.scalar_one_or_none()
     if not project:
@@ -50,9 +50,10 @@ async def save_data(
         content_type=content_type,
         expires_at=expires_at,
         meta=meta,
+        scope=principal.scope,
     )
     db.add(pointer)
-    await db.commit()
+    await commit_or_discard(db, tier, key_path, redis, mongo, s3)
 
     return {
         "esca_id": str(esca_id),
@@ -104,13 +105,13 @@ def _expiry(ttl_seconds: Optional[int], retention_hours: Optional[int]) -> Optio
 @router.get("/{esca_id}")
 async def get_data(
     esca_id: uuid.UUID,
-    api_key: Optional[ApiKey] = Depends(get_optional_api_key),
+    principal: Optional[Principal] = Depends(get_optional_principal),
     db: AsyncSession = Depends(get_db),
     redis = Depends(get_redis),
     mongo = Depends(get_mongo),
     s3 = Depends(get_s3)
 ):
-    pointer = await _get_pointer(esca_id, api_key, db, require_write=False)
+    pointer = await _get_pointer(esca_id, principal, db, require_write=False)
     
     if not pointer:
         raise HTTPException(status_code=404, detail="Pointer not found")
@@ -124,11 +125,11 @@ async def get_data(
 @router.get("/{esca_id}/url")
 async def get_presigned_url(
     esca_id: uuid.UUID,
-    api_key: Optional[ApiKey] = Depends(get_optional_api_key),
+    principal: Optional[Principal] = Depends(get_optional_principal),
     db: AsyncSession = Depends(get_db),
     s3 = Depends(get_s3)
 ):
-    pointer = await _get_pointer(esca_id, api_key, db, require_write=False)
+    pointer = await _get_pointer(esca_id, principal, db, require_write=False)
     
     if not pointer:
         raise HTTPException(status_code=404, detail="Pointer not found")
@@ -148,11 +149,11 @@ async def get_presigned_url(
 async def query_data(
     esca_id: uuid.UUID,
     payload: dict,
-    api_key: Optional[ApiKey] = Depends(get_optional_api_key),
+    principal: Optional[Principal] = Depends(get_optional_principal),
     db: AsyncSession = Depends(get_db),
     s3 = Depends(get_s3)
 ):
-    pointer = await _get_pointer(esca_id, api_key, db, require_write=False)
+    pointer = await _get_pointer(esca_id, principal, db, require_write=False)
     if pointer.tier != "s3":
         raise HTTPException(status_code=400, detail="SQL Query is only supported for S3 (Tier 3) Parquet/CSV files.")
     
@@ -166,11 +167,11 @@ async def query_data(
 @router.get("/{esca_id}/profile")
 async def profile_data(
     esca_id: uuid.UUID,
-    api_key: Optional[ApiKey] = Depends(get_optional_api_key),
+    principal: Optional[Principal] = Depends(get_optional_principal),
     db: AsyncSession = Depends(get_db),
     s3 = Depends(get_s3)
 ):
-    pointer = await _get_pointer(esca_id, api_key, db, require_write=False)
+    pointer = await _get_pointer(esca_id, principal, db, require_write=False)
     if pointer.tier != "s3":
         raise HTTPException(status_code=400, detail="Profiling is only supported for S3 (Tier 3) Parquet/CSV files.")
     
@@ -181,11 +182,11 @@ async def profile_data(
 async def search_data(
     esca_id: uuid.UUID,
     payload: dict,
-    api_key: Optional[ApiKey] = Depends(get_optional_api_key),
+    principal: Optional[Principal] = Depends(get_optional_principal),
     db: AsyncSession = Depends(get_db),
     s3 = Depends(get_s3)
 ):
-    pointer = await _get_pointer(esca_id, api_key, db, require_write=False)
+    pointer = await _get_pointer(esca_id, principal, db, require_write=False)
     if pointer.tier != "s3":
         raise HTTPException(status_code=400, detail="Regex search is only supported for S3 (Tier 3) files.")
     
@@ -200,11 +201,11 @@ async def search_data(
 async def project_data(
     esca_id: uuid.UUID,
     payload: dict,
-    api_key: Optional[ApiKey] = Depends(get_optional_api_key),
+    principal: Optional[Principal] = Depends(get_optional_principal),
     db: AsyncSession = Depends(get_db),
     mongo = Depends(get_mongo)
 ):
-    pointer = await _get_pointer(esca_id, api_key, db, require_write=False)
+    pointer = await _get_pointer(esca_id, principal, db, require_write=False)
     if pointer.tier != "mongo" or mongo is None:
         raise HTTPException(status_code=400, detail="Projection is only supported for Mongo (Tier 2) documents, or Mongo is disabled.")
     
@@ -216,11 +217,14 @@ async def project_data(
 async def patch_data(
     esca_id: uuid.UUID,
     payload: dict,
-    api_key: ApiKey = Depends(get_current_api_key),
+    principal: Principal = Depends(get_current_principal),
     db: AsyncSession = Depends(get_db),
     mongo = Depends(get_mongo)
 ):
-    pointer = await _get_pointer(esca_id, api_key, db, require_write=True)
+    pointer = await _get_pointer(esca_id, principal, db, require_write=True)
+    if pointer.scope is not None:
+        # Scoped data is immutable (other refs and derived pointers rely on it); derive instead.
+        raise HTTPException(status_code=409, detail="Scoped data cannot be patched in place; use POST /storage/{esca_id}/derive with op=json_patch.")
     if pointer.tier != "mongo" or mongo is None:
         raise HTTPException(status_code=400, detail="Patching is only supported for Mongo (Tier 2) documents, or Mongo is disabled.")
     
@@ -235,11 +239,11 @@ async def patch_data(
 async def slice_data(
     esca_id: uuid.UUID,
     payload: dict,
-    api_key: Optional[ApiKey] = Depends(get_optional_api_key),
+    principal: Optional[Principal] = Depends(get_optional_principal),
     db: AsyncSession = Depends(get_db),
     mongo = Depends(get_mongo)
 ):
-    pointer = await _get_pointer(esca_id, api_key, db, require_write=True)
+    pointer = await _get_pointer(esca_id, principal, db, require_write=True)
     if pointer.tier != "mongo" or mongo is None:
         raise HTTPException(status_code=400, detail="Slicing is only supported for Mongo (Tier 2) documents, or Mongo is disabled.")
     
@@ -255,11 +259,11 @@ async def slice_data(
 async def aggregate_data(
     esca_id: uuid.UUID,
     payload: dict,
-    api_key: Optional[ApiKey] = Depends(get_optional_api_key),
+    principal: Optional[Principal] = Depends(get_optional_principal),
     db: AsyncSession = Depends(get_db),
     mongo = Depends(get_mongo)
 ):
-    pointer = await _get_pointer(esca_id, api_key, db, require_write=False)
+    pointer = await _get_pointer(esca_id, principal, db, require_write=False)
     if pointer.tier != "mongo" or mongo is None:
         raise HTTPException(status_code=400, detail="Aggregation is only supported for Mongo (Tier 2) documents, or Mongo is disabled.")
     
@@ -271,14 +275,14 @@ async def aggregate_data(
 async def validate_data(
     esca_id: uuid.UUID,
     payload: dict,
-    api_key: Optional[ApiKey] = Depends(get_optional_api_key),
+    principal: Optional[Principal] = Depends(get_optional_principal),
     db: AsyncSession = Depends(get_db),
     redis = Depends(get_redis),
     mongo = Depends(get_mongo),
     s3 = Depends(get_s3)
 ):
     
-    pointer = await _get_pointer(esca_id, api_key, db, require_write=False)
+    pointer = await _get_pointer(esca_id, principal, db, require_write=False)
     
     # Fetch data from the correct tier
     data_bytes = await get_payload_from_tier(pointer, redis, mongo, s3)
@@ -299,13 +303,13 @@ async def validate_data(
 async def to_markdown(
     esca_id: uuid.UUID,
     payload: dict,
-    api_key: Optional[ApiKey] = Depends(get_optional_api_key),
+    principal: Optional[Principal] = Depends(get_optional_principal),
     db: AsyncSession = Depends(get_db),
     redis = Depends(get_redis),
     mongo = Depends(get_mongo),
     s3 = Depends(get_s3)
 ):
-    pointer = await _get_pointer(esca_id, api_key, db, require_write=False)
+    pointer = await _get_pointer(esca_id, principal, db, require_write=False)
     fields = payload.get("fields")
     
     # Fetch data from the correct tier
@@ -326,18 +330,18 @@ async def to_markdown(
 async def diff_docs(
     esca_id: uuid.UUID,
     payload: dict,
-    api_key: Optional[ApiKey] = Depends(get_optional_api_key),
+    principal: Optional[Principal] = Depends(get_optional_principal),
     db: AsyncSession = Depends(get_db),
     redis = Depends(get_redis),
     mongo = Depends(get_mongo),
     s3 = Depends(get_s3)
 ):
-    pointer1 = await _get_pointer(esca_id, api_key, db, require_write=False)
+    pointer1 = await _get_pointer(esca_id, principal, db, require_write=False)
     other_id = payload.get("other_id")
     if not other_id:
         raise HTTPException(status_code=400, detail="Missing 'other_id'")
     
-    pointer2 = await _get_pointer(uuid.UUID(other_id), api_key, db, require_write=False)
+    pointer2 = await _get_pointer(uuid.UUID(other_id), principal, db, require_write=False)
     
     # Tier-agnostic JSON fetching
     data1 = await get_payload_from_tier(pointer1, redis, mongo, s3)
@@ -358,17 +362,17 @@ async def diff_docs(
 @router.post("/{esca_id}/copy")
 async def copy_data(
     esca_id: uuid.UUID,
-    api_key: ApiKey = Depends(get_current_api_key),
+    principal: Principal = Depends(get_current_principal),
     db: AsyncSession = Depends(get_db),
     redis = Depends(get_redis),
     mongo = Depends(get_mongo),
     s3 = Depends(get_s3)
 ):
-    # 1. Get original pointer (read-only access is fine)
-    pointer = await _get_pointer(esca_id, api_key=None, db=db, require_write=False)
+    # 1. Get original pointer (read access is enough; scoped pointers only to their scope)
+    pointer = await _get_pointer(esca_id, principal, db, require_write=False)
     
     # 2. We need to create a new pointer in the user's project
-    stmt = select(Project).where(Project.id == api_key.project_id)
+    stmt = select(Project).where(Project.id == principal.project_id)
     project_result = await db.execute(stmt)
     project = project_result.scalar_one_or_none()
     if not project:
@@ -403,27 +407,48 @@ async def copy_data(
         content_type=pointer.content_type,
         expires_at=pointer.expires_at,
         meta=pointer.meta,
+        scope=principal.scope,
     )
     # Read before commit: the commit expires new_pointer, and reloading it here would
     # need IO outside the async session (MissingGreenlet, HTTP 500).
     response = {"esca_id": str(new_esca_id), "tier": new_pointer.tier, "size_bytes": new_pointer.size_bytes}
     db.add(new_pointer)
-    await db.commit()
+    await commit_or_discard(db, new_pointer.tier, new_key_path, redis, mongo, s3)
     return response
 
-async def _get_pointer(esca_id: uuid.UUID, api_key: Optional[ApiKey], db: AsyncSession, require_write: bool = False) -> EscaPointer:
+
+@router.delete("/{esca_id}")
+async def delete_data(
+    esca_id: uuid.UUID,
+    principal: Principal = Depends(get_current_principal),
+    db: AsyncSession = Depends(get_db),
+    redis = Depends(get_redis),
+    mongo = Depends(get_mongo),
+    s3 = Depends(get_s3)
+):
+    """Delete a pointer and its payload: a scoped token only its own scope's, an API key its project's."""
+    pointer = await _get_pointer(esca_id, principal, db, require_write=True, allow_expired=True)
+    tier, location = pointer.tier, pointer.physical_location
+    await db.delete(pointer)
+    await db.commit()
+    await discard_payload(tier, location, redis, mongo, s3)
+    return {"esca_id": str(esca_id), "deleted": True}
+
+
+async def _get_pointer(esca_id: uuid.UUID, principal: Optional[Principal], db: AsyncSession, require_write: bool = False, allow_expired: bool = False) -> EscaPointer:
     stmt = select(EscaPointer).where(EscaPointer.esca_id == esca_id)
     
     if require_write:
-        if not api_key:
+        if not principal:
             raise HTTPException(status_code=401, detail="API key required for write operations")
-        stmt = stmt.where(EscaPointer.project_id == api_key.project_id)
+        stmt = stmt.where(EscaPointer.project_id == principal.project_id)
         
     result = await db.execute(stmt)
     pointer = result.scalar_one_or_none()
-    if not pointer:
+    # Another scope's pointer is reported exactly like a missing one, so ids cannot be probed.
+    if not pointer or not may_access(pointer, principal):
         raise HTTPException(status_code=404, detail="Pointer not found")
     # Expired but not yet purged: distinct from 404 so callers know to regenerate the data.
-    if pointer.expires_at is not None and pointer.expires_at <= datetime.now(timezone.utc).replace(tzinfo=None):
+    if not allow_expired and pointer.expires_at is not None and pointer.expires_at <= datetime.now(timezone.utc).replace(tzinfo=None):
         raise HTTPException(status_code=410, detail="Pointer expired")
     return pointer

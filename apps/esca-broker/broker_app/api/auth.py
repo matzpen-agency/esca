@@ -3,7 +3,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials, OAuth2Pas
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 from broker_app.api.deps import get_db, get_redis
-from esca_core.models import ApiKey, User, ProjectMember, ProjectRole
+from esca_core.models import ApiKey, EscaPointer, ScopedToken, User, ProjectMember, ProjectRole
 from esca_core.storage.redis_client import RedisClient
 import uuid
 import datetime
@@ -11,6 +11,7 @@ from datetime import timezone, timedelta
 import hashlib
 from jose import JWTError, jwt
 from broker_app.config import settings
+from dataclasses import dataclass
 from typing import Optional
 
 security = HTTPBearer()
@@ -131,3 +132,75 @@ async def get_current_api_key(
             detail="Invalid or inactive API key",
         )
     return api_key
+
+
+# --- Caller scopes -----------------------------------------------------------------
+
+SCOPED_TOKEN_PREFIX = "esct_"
+
+
+@dataclass(frozen=True)
+class Principal:
+    """
+    Who a storage request acts as: a project API key (scope None: the whole project), or
+    a scoped token (one caller scope inside the project). Routes use .project_id as they
+    used ApiKey.project_id.
+    """
+    project_id: uuid.UUID
+    scope: Optional[str] = None
+    api_key_id: Optional[uuid.UUID] = None
+    token_id: Optional[uuid.UUID] = None
+
+
+def _now() -> datetime.datetime:
+    return datetime.datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+async def get_optional_principal(
+    credentials: Optional[HTTPAuthorizationCredentials] = Security(security_optional),
+    db: AsyncSession = Depends(get_db),
+) -> Optional[Principal]:
+    """A valid API key or scoped token from the Bearer header; None if absent or invalid."""
+    if not credentials or not credentials.credentials:
+        return None
+    token = credentials.credentials
+    token_hash = hashlib.sha256(token.encode()).hexdigest()
+    if token.startswith(SCOPED_TOKEN_PREFIX):
+        # One query: the token must be live and its issuing key still active.
+        stmt = (
+            select(ScopedToken)
+            .join(ApiKey, ApiKey.id == ScopedToken.api_key_id)
+            .where(
+                ScopedToken.token_hash == token_hash,
+                ScopedToken.revoked_at.is_(None),
+                ScopedToken.expires_at > _now(),
+                ApiKey.is_active == True,  # noqa: E712
+            )
+        )
+        scoped = (await db.execute(stmt)).scalar_one_or_none()
+        if scoped is None:
+            return None
+        return Principal(project_id=scoped.project_id, scope=scoped.scope, api_key_id=scoped.api_key_id, token_id=scoped.id)
+    stmt = select(ApiKey).where(ApiKey.key_hash == token_hash, ApiKey.is_active == True)  # noqa: E712
+    api_key = (await db.execute(stmt)).scalar_one_or_none()
+    return Principal(project_id=api_key.project_id, api_key_id=api_key.id) if api_key else None
+
+
+async def get_current_principal(principal: Optional[Principal] = Depends(get_optional_principal)) -> Principal:
+    if principal is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid, expired or revoked credentials")
+    return principal
+
+
+def may_access(pointer: EscaPointer, principal: Optional[Principal]) -> bool:
+    """
+    Whether a principal may see a pointer. A scoped token sees only its own scope's
+    pointers in its project; a scoped pointer is visible only to its scope and to the
+    owning project's API keys. Unscoped pointers keep their original rules (reads open
+    by id; writes checked by project in the route).
+    """
+    if principal is not None and principal.scope is not None:
+        return pointer.project_id == principal.project_id and pointer.scope == principal.scope
+    if pointer.scope is not None:
+        return principal is not None and pointer.project_id == principal.project_id
+    return True

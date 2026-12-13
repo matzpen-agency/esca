@@ -2,7 +2,7 @@ import uuid
 from typing import Any, Optional
 from datetime import datetime
 from sqlmodel import Field, SQLModel, Column
-from sqlalchemy import JSON, BigInteger
+from sqlalchemy import JSON, BigInteger, ForeignKey, Uuid
 from datetime import timezone
 from enum import Enum
 
@@ -60,6 +60,25 @@ class EscaPointer(SQLModel, table=True):
     meta: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False, server_default="{}"))
     # Set on pointers derived from another one (select, transform, patch, sql); the parent is never modified.
     parent_id: Optional[uuid.UUID] = Field(default=None, index=True)
+    # The caller scope that owns the pointer, when it was saved with a scoped token: only
+    # tokens of that scope (and the owning project's API keys) can read, derive or delete it.
+    scope: Optional[str] = Field(default=None, index=True, max_length=128)
+
+
+class ScopedToken(SQLModel, table=True):
+    """
+    A short-lived credential an API key issues for one caller scope inside its project
+    (e.g. one end user of a gateway). Data saved with it is visible to that scope only.
+    Stored hashed; invalid once expired, revoked, or when its issuing key is inactive or deleted.
+    """
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    project_id: uuid.UUID = Field(foreign_key="project.id", index=True)
+    api_key_id: uuid.UUID = Field(sa_column=Column(Uuid, ForeignKey("apikey.id", ondelete="CASCADE"), nullable=False, index=True))
+    scope: str = Field(index=True, max_length=128)
+    token_hash: str = Field(index=True, unique=True)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+    expires_at: datetime = Field(index=True)
+    revoked_at: Optional[datetime] = Field(default=None)
 
 # --- API Schemas ---
 

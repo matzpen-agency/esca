@@ -12,6 +12,7 @@ from broker_app.api.deps import engine
 
 from broker_app.api.routes import router
 from broker_app.api.ops import router as ops_router
+from broker_app.api.tokens import router as tokens_router
 from broker_app.api.mgmt import router as mgmt_router
 from broker_app.api.users import router as users_router
 from broker_app.api.oidc import oauth
@@ -43,7 +44,8 @@ async def lifespan(app: FastAPI):
         app.state.mongo = MongoClient(
             url=settings.MONGO_URL,
             tls_ca_file=settings.CA_CERT_PATH,
-            tls_cert_key_file=settings.MONGO_TLS_CERT_KEY_FILE
+            tls_cert_key_file=settings.MONGO_TLS_CERT_KEY_FILE,
+            native_json=settings.MONGO_NATIVE_JSON,
         )
         
     app.state.s3 = None
@@ -110,6 +112,8 @@ app.add_middleware(
 app.add_middleware(SessionMiddleware, secret_key=settings.JWT_SECRET)
 app.add_middleware(ProxyHeadersMiddleware, trusted_hosts="*")
 
+# Before the storage router, whose /{esca_id} routes would otherwise shadow /tokens.
+app.include_router(tokens_router, prefix="/storage")
 app.include_router(router, prefix="/storage")
 app.include_router(ops_router, prefix="/storage")
 app.include_router(mgmt_router, prefix="/mgmt")

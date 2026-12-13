@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import json
 from broker_app.main import app
 from broker_app.api.deps import get_db, get_redis, get_mongo, get_s3
-from broker_app.api.auth import get_current_api_key
+from broker_app.api.auth import Principal, get_current_api_key, get_current_principal, get_optional_principal
 from esca_core.models import ApiKey, EscaPointer, Project, User
 from broker_app.api.auth import get_current_user
 
@@ -31,6 +31,9 @@ async def client(mock_db_session, mock_redis, mock_mongo, mock_s3, mock_api_key)
     app.dependency_overrides[get_mongo] = lambda: mock_mongo
     app.dependency_overrides[get_s3] = lambda: mock_s3
     app.dependency_overrides[get_current_api_key] = lambda: mock_api_key
+    principal = Principal(project_id=mock_api_key.project_id, api_key_id=mock_api_key.id)
+    app.dependency_overrides[get_current_principal] = lambda: principal
+    app.dependency_overrides[get_optional_principal] = lambda: principal
     app.dependency_overrides[get_current_user] = lambda: User(id=uuid.uuid4(), is_admin=True, email='test@test.com', name='Test')
     
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
@@ -422,6 +425,8 @@ async def test_get_data_without_api_key_success(client, mock_db_session, mock_re
 @pytest.mark.asyncio
 async def test_patch_data_without_api_key_fails(client, mock_db_session, mock_mongo):
     app.dependency_overrides.pop(get_current_api_key, None)
+    app.dependency_overrides.pop(get_current_principal, None)
+    app.dependency_overrides.pop(get_optional_principal, None)
     
     esca_id = uuid.uuid4()
     response = await client.post(f"/storage/{esca_id}/patch", json={"patch": {"": {"a": 1}}})

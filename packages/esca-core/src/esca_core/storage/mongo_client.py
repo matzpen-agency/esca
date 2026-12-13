@@ -5,7 +5,16 @@ import jsonpatch
 import asyncio
 
 class MongoClient:
-    def __init__(self, url: str, tls_ca_file: Optional[str] = None, tls_cert_key_file: Optional[str] = None):
+    """
+    Tier-2 payloads. By default a payload is stored as its exact bytes, so what is read back
+    is what was saved. native_json=True instead stores JSON as a native document, which the
+    legacy /project, /slice, /aggregate and /patch routes need; it costs a parse on every save
+    (about half the write time at 4 MB) and reads back re-serialized JSON, not the original bytes.
+    Documents of either kind are read back.
+    """
+
+    def __init__(self, url: str, tls_ca_file: Optional[str] = None, tls_cert_key_file: Optional[str] = None, native_json: bool = False):
+        self.native_json = native_json
         kwargs = {}
         if tls_ca_file:
             kwargs['tlsCAFile'] = tls_ca_file
@@ -28,6 +37,10 @@ class MongoClient:
         return doc.get("data")
 
     async def set_payload(self, key: str, payload: bytes) -> None:
+        if not self.native_json:
+            # insert, not upsert: a key is written once, so a collision fails instead of overwriting.
+            await self._collection.insert_one({"_id": key, "data": payload, "type": "binary"})
+            return
         try:
             # Try to store as native JSON if valid
             data = json.loads(payload.decode("utf-8"))
