@@ -9,7 +9,7 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "esca-sdk",
-    "mcp>=1.27.0",
+    "mcp>=1.30.0",
 ]
 
 [build-system]
